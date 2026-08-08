@@ -1,5 +1,6 @@
 import type { AppData } from '../types'
 import { createDefaultData } from '../data/defaults'
+import { localDateString } from './dateUtils'
 
 const LEGACY_KEY = 'adaptive-fit-coach-v1'
 const ACTIVE_USER_KEY = 'adaptive-fit-active-user'
@@ -80,9 +81,12 @@ export function loadData(username = getActiveUsername()): AppData {
       ...parsed,
       plan: { ...defaults.plan, ...parsed.plan, cardio: { ...defaults.plan.cardio, ...parsed.plan?.cardio } },
       checkin,
-      foods: cleanedFoods.map(food => ({ ...food, loggedDate: food.loggedDate || new Date().toISOString().slice(0, 10) })),
+      foods: cleanedFoods.map(food => ({ ...food, loggedDate: food.loggedDate || localDateString() })),
       weightHistory: cleanedWeightHistory,
-      weeklySchedule: parsed.weeklySchedule?.length ? parsed.weeklySchedule : defaults.weeklySchedule
+      todayDate: parsed.todayDate || defaults.todayDate,
+      lastDailyPromptDate: parsed.lastDailyPromptDate || '',
+      weeklySchedule: parsed.weeklySchedule?.length ? parsed.weeklySchedule : defaults.weeklySchedule,
+      dailyHistory: parsed.dailyHistory || []
     }
   } catch {
     return createDefaultData()
@@ -99,7 +103,7 @@ export function exportData(data: AppData) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `adaptive-fit-coach-${new Date().toISOString().slice(0, 10)}.json`
+  link.download = `adaptive-fit-coach-${localDateString()}.json`
   link.click()
   URL.revokeObjectURL(url)
 }

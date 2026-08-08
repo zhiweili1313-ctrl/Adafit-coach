@@ -1,14 +1,16 @@
 import { Bot, CheckCircle2, Circle, ClipboardCheck, Dumbbell, Settings, Sparkles } from 'lucide-react'
 import type { AppData, Tab } from '../types'
 import { dailyScore } from '../services/ruleEngine'
+import { formatLocalDate, greetingForHour, localDateString } from '../services/dateUtils'
 import { Card, Metric } from '../components/ui'
 
 export default function Home({ data, onTab, onCheckin, onSettings }: { data: AppData; onTab: (tab: Tab) => void; onCheckin: () => void; onSettings: () => void }) {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = localDateString()
   const totals = data.foods.filter(food => (food.loggedDate || today) === today).reduce((a, f) => ({ calories: a.calories + f.calories, protein: a.protein + f.protein }), { calories: 0, protein: 0 })
   const score = dailyScore(totals.calories, totals.protein, data.checkin.waterMl, data.completedExercises.length, data.plan.exercises.length, data.checkin.sleepHours, { calories: data.plan.calorieTarget, protein: data.plan.proteinTarget, water: data.plan.waterTarget })
   const intensity = { low: '低强度', medium: '中等强度', high: '高强度' }[data.plan.intensity]
-  const date = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' }).format(new Date())
+  const date = formatLocalDate(new Date(), { month: 'long', day: 'numeric', weekday: 'short' })
+  const greeting = greetingForHour()
   const minimumTasks = [
     { label: `蛋白质至少 ${Math.max(100, data.plan.proteinTarget - 20)}g`, done: totals.protein >= Math.max(100, data.plan.proteinTarget - 20) },
     { label: `饮水至少 ${Math.min(2000, data.plan.waterTarget)}ml`, done: data.checkin.waterMl >= Math.min(2000, data.plan.waterTarget) },
@@ -26,7 +28,7 @@ export default function Home({ data, onTab, onCheckin, onSettings }: { data: App
 
   return <div>
     <header className="mb-5 flex items-center justify-between">
-      <div><div className="text-sm text-black/45">{date}</div><h1 className="mt-1 text-2xl font-extrabold">早上好，{data.profile.name}</h1></div>
+      <div><div className="text-sm text-black/45">{date}</div><h1 className="mt-1 text-2xl font-extrabold">{greeting}，{data.profile.name}</h1></div>
       <button onClick={onSettings} title="设置" className="grid h-11 w-11 place-items-center rounded-lg bg-white shadow-sm"><Settings size={20} /></button>
     </header>
 

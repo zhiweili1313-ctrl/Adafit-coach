@@ -1,6 +1,7 @@
 import type { Checkin, DailyPlan, Exercise, FoodLog, NutritionPlan, Profile, ScheduleDay } from '../types'
 import { generateRulePlan } from './ruleEngine'
 import { supabase } from './supabase'
+import { localDateString, localWeekday } from './dateUtils'
 
 export type AISettings = { provider: 'None' | 'DeepSeek' | 'OpenAI'; apiKey: string; model: string }
 
@@ -199,7 +200,7 @@ export async function generateSevenDaySchedule(profile: Profile, todayCheckin: C
   const fallback = types.map((trainingType, index) => {
     const date = new Date(); date.setDate(date.getDate() + index)
     const focus = trainingType === 'Push' ? '胸、肩与肱三头肌' : trainingType === 'Pull' ? '背部与肱二头肌' : trainingType === 'Legs' ? '腿部与臀部' : trainingType === 'Recovery' ? '恢复、活动度与步行' : '休息与轻松步行'
-    return { date: date.toISOString().slice(0, 10), weekday: new Intl.DateTimeFormat('zh-CN', { weekday: 'short' }).format(date), trainingType, focus, duration: trainingType === 'Rest' ? 20 : trainingType === 'Recovery' ? 35 : profile.sessionDuration, cardioMinutes: profile.goalType === '减脂' || profile.goalType === '增肌减脂' ? (trainingType === 'Rest' ? 20 : 15) : 10, status: index === 0 ? 'today' as const : trainingType === 'Rest' ? 'rest' as const : 'upcoming' as const }
+    return { date: localDateString(date), weekday: localWeekday(date), trainingType, focus, duration: trainingType === 'Rest' ? 20 : trainingType === 'Recovery' ? 35 : profile.sessionDuration, cardioMinutes: profile.goalType === '减脂' || profile.goalType === '增肌减脂' ? (trainingType === 'Rest' ? 20 : 15) : 10, status: index === 0 ? 'today' as const : trainingType === 'Rest' ? 'rest' as const : 'upcoming' as const }
   })
   if (!hasAI(settings)) return fallback
   try {

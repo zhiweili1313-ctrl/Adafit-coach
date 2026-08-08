@@ -1,5 +1,6 @@
 import type { AppData, Profile } from '../types'
 import { exercises } from './exercises'
+import { localDateString, localWeekday } from '../services/dateUtils'
 
 export const defaultProfile: Profile = {
   name: 'Alex', gender: '男', age: 28, heightCm: 183, weightKg: 84, targetWeightKg: 80,
@@ -28,9 +29,12 @@ export const createDefaultData = (): AppData => ({
     cardio: { enabled: true, type: '坡度走', duration: 15, intensity: '低中强度', target: '心率保持在可正常说短句的范围' }
   },
   onboarded: false,
+  todayDate: localDateString(),
+  lastDailyPromptDate: '',
   weightHistory: [],
   adjustmentLogs: [],
-  weeklySchedule: createWeeklySchedule()
+  weeklySchedule: createWeeklySchedule(),
+  dailyHistory: []
 })
 
 function createWeeklySchedule() {
@@ -43,8 +47,8 @@ function createWeeklySchedule() {
   return queue.map(([trainingType, focus, duration, cardioMinutes], index) => {
     const date = new Date(); date.setDate(date.getDate() + index)
     return {
-      date: date.toISOString().slice(0, 10),
-      weekday: new Intl.DateTimeFormat('zh-CN', { weekday: 'short' }).format(date),
+      date: localDateString(date),
+      weekday: localWeekday(date),
       trainingType, focus, duration, cardioMinutes,
       status: index === 0 ? 'today' as const : trainingType === 'Rest' ? 'rest' as const : 'upcoming' as const
     }

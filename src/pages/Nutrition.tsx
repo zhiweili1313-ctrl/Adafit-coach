@@ -1,9 +1,10 @@
 import { Bot, Droplets, Minus, Pencil, Plus, Trash2, Utensils } from 'lucide-react'
 import type { AppData, FoodLog } from '../types'
 import { Card, Metric, PageHeader, ProgressBar } from '../components/ui'
+import { formatLocalDate, localDateString } from '../services/dateUtils'
 
 export default function Nutrition({ data, onAdd, onEdit, onDelete, onWaterChange, onNutritionPlan }: { data: AppData; onAdd: () => void; onEdit: (food: FoodLog) => void; onDelete: (id: string) => void; onWaterChange: (value: number) => void; onNutritionPlan: () => void }) {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = localDateString()
   const todayFoods = data.foods.filter(food => (food.loggedDate || today) === today)
   const totals = todayFoods.reduce((a, f) => ({ calories: a.calories + f.calories, protein: a.protein + f.protein, carbs: a.carbs + f.carbs, fat: a.fat + f.fat }), { calories: 0, protein: 0, carbs: 0, fat: 0 })
   const grouped = todayFoods.reduce<Record<string, FoodLog[]>>((a, food) => { (a[food.meal] ||= []).push(food); return a }, {})
@@ -11,7 +12,7 @@ export default function Nutrition({ data, onAdd, onEdit, onDelete, onWaterChange
   const waterStatus = data.checkin.waterMl >= data.plan.waterTarget ? '今日饮水目标已完成' : `还需 ${Math.max(0, data.plan.waterTarget - data.checkin.waterMl)} ml`
 
   return <div>
-    <PageHeader title="饮食记录" subtitle={new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' }).format(new Date())} action={<button onClick={onAdd} title="添加食物" className="grid h-11 w-11 place-items-center rounded-lg bg-ink text-white"><Plus size={21} /></button>} />
+    <PageHeader title="饮食记录" subtitle={formatLocalDate(new Date(), { month: 'long', day: 'numeric' })} action={<button onClick={onAdd} title="添加食物" className="grid h-11 w-11 place-items-center rounded-lg bg-ink text-white"><Plus size={21} /></button>} />
     <button onClick={onNutritionPlan} className="mb-4 flex min-h-14 w-full items-center gap-3 rounded-lg bg-cobalt px-4 text-left text-white"><Bot size={21} /><span className="min-w-0 flex-1"><strong className="block text-sm">生成我的今日饮食计划</strong><small className="text-white/65">结合身材目标、训练和今日状态</small></span></button>
     <Card className="!bg-ink text-white">
       <div className="space-y-5">

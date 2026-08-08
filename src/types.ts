@@ -121,6 +121,16 @@ export interface NutritionPlan {
   tips: string[]
 }
 
+export interface DailyHistoryEntry {
+  date: string
+  checkin: Checkin
+  foods: FoodLog[]
+  completedExercises: string[]
+  completedCardio: boolean
+  plan: DailyPlan
+  score: number
+}
+
 export interface AppData {
   profile: Profile
   checkin: Checkin
@@ -130,7 +140,10 @@ export interface AppData {
   favoriteExercises: string[]
   plan: DailyPlan
   onboarded: boolean
+  todayDate: string
+  lastDailyPromptDate: string
   weightHistory: { date: string; weight: number; waist: number }[]
   adjustmentLogs: { date: string; reason: string; change: string }[]
   weeklySchedule: ScheduleDay[]
+  dailyHistory: DailyHistoryEntry[]
 }

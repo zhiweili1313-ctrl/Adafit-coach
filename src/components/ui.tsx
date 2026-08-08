@@ -43,7 +43,7 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
 
 export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   return <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4" onMouseDown={onClose}>
-    <div className="max-h-[92dvh] w-full max-w-[430px] overflow-y-auto rounded-t-2xl bg-paper p-5 sm:rounded-xl" onMouseDown={e => e.stopPropagation()}>
+    <div className="max-h-[92dvh] w-full max-w-[min(430px,100dvw)] overflow-y-auto rounded-t-2xl bg-paper p-5 sm:rounded-xl" onMouseDown={e => e.stopPropagation()}>
       <div className="mb-5 flex items-center justify-between"><h2 className="text-xl font-extrabold">{title}</h2><button onClick={onClose} className="h-10 w-10 rounded-full bg-black/6 text-xl">×</button></div>
       {children}
     </div>

@@ -1,25 +1,38 @@
 import type { AppData, FoodLog } from '../types'
 import { supabase } from './supabase'
+import { localDateString } from './dateUtils'
+
+async function withAuthTimeout<T>(operation: Promise<T>) {
+  let timer: number | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error('登录服务连接超时，请检查 Supabase 项目是否正常运行，或稍后重试')), 15000)
+  })
+  try {
+    return await Promise.race([operation, timeout])
+  } finally {
+    if (timer) window.clearTimeout(timer)
+  }
+}
 
 export async function sendMagicLink(email: string) {
   if (!supabase) throw new Error('请先配置 Supabase 环境变量')
-  const { error } = await supabase.auth.signInWithOtp({
+  const { error } = await withAuthTimeout(supabase.auth.signInWithOtp({
     email,
     options: { emailRedirectTo: window.location.origin }
-  })
+  }))
   if (error) throw error
 }
 
 export async function signUpWithPassword(email: string, password: string, name: string) {
   if (!supabase) throw new Error('请先配置 Supabase 环境变量')
-  const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { name } } })
+  const { data, error } = await withAuthTimeout(supabase.auth.signUp({ email, password, options: { data: { name } } }))
   if (error) throw error
   return data
 }
 
 export async function signInWithPassword(email: string, password: string) {
   if (!supabase) throw new Error('请先配置 Supabase 环境变量')
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+  const { data, error } = await withAuthTimeout(supabase.auth.signInWithPassword({ email, password }))
   if (error) throw error
   return data.user
 }
@@ -94,7 +107,7 @@ export async function saveDailyCheckin(userId: string, checkin: AppData['checkin
   if (!supabase) return
   const { error } = await supabase.from('daily_checkins').upsert({
     user_id: userId,
-    log_date: logDate || new Date().toISOString().slice(0, 10),
+    log_date: logDate || localDateString(),
     data: checkin as unknown as Record<string, unknown>
   }, { onConflict: 'user_id, log_date' })
   if (error) throw error

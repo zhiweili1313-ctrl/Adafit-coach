@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, Cloud, Download, LogOut, Maximize2, Minimize2, RefreshCw, Save, Search, Upload } from 'lucide-react'
-import type { AppData, Exercise, FoodLog, NutritionPlan, Tab } from './types'
+import { Bot, ChevronLeft, ChevronRight, Cloud, Download, LogOut, Maximize2, Minimize2, RefreshCw, Save, Search, Upload } from 'lucide-react'
+import type { AppData, Checkin, DailyHistoryEntry, Exercise, FoodLog, NutritionPlan, Tab } from './types'
 import { exportData, getActiveUsername, loadData, loginLocalUser, logoutLocalUser, registerLocalUser, saveData } from './services/storage'
 import { calculateTargets, generateRulePlan } from './services/ruleEngine'
 import { analyzeLiveWorkoutFeedback, estimateFoodNutrition, generateDailyPlan, generatePersonalizedNutritionPlan, generateSevenDaySchedule, generateWorkoutAdjustment, processCoachMessage, testAIConnection, type AISettings } from './services/aiCoachService'
 import { supabaseEnabled } from './services/supabase'
 import { supabase } from './services/supabase'
 import { loadAllCloudData, saveCloudData, saveProfile, saveNutritionLog, saveDailyCheckin, saveBodyMetricsEntry, saveWorkoutSession, saveWeeklyReport, saveCoachMessage, signInWithPassword, signOut, signUpWithPassword } from './services/cloudSync'
+import { addLocalMonths, formatLocalDate, localDateString, localDateTimeString, localWeekday, parseLocalDate, startOfLocalMonth } from './services/dateUtils'
 import BottomNav from './components/BottomNav'
 import Onboarding from './components/Onboarding'
 import Home from './pages/Home'
@@ -18,6 +19,45 @@ import { Card, fieldClass, Modal, primaryButton, secondaryButton, Segmented } fr
 import AccountGate from './components/AccountGate'
 
 type ModalName = 'checkin' | 'coach' | 'settings' | 'food' | 'detail' | 'replace' | 'report' | 'calendar' | 'finishWorkout' | 'nutritionPlan' | null
+
+const emptyCheckin = (duration = 60): Checkin => ({
+  sleepHours: 0,
+  stress: 3,
+  fatigue: 3,
+  hunger: 3,
+  motivation: '一般',
+  availableMinutes: duration,
+  soreness: '',
+  pain: '',
+  ateOut: false,
+  drankAlcohol: false,
+  wantsCardio: false,
+  cardioType: '跑步机坡度走',
+  waterMl: 0,
+  note: ''
+})
+
+function dailyHistoryEntry(data: AppData, date: string): DailyHistoryEntry {
+  const foods = data.foods.filter(food => (food.loggedDate || date) === date)
+  const calories = foods.reduce((sum, food) => sum + food.calories, 0)
+  const protein = foods.reduce((sum, food) => sum + food.protein, 0)
+  const score = Math.min(100, Math.round(
+    (data.plan.calorieTarget && calories ? Math.max(0, 1 - Math.abs(calories - data.plan.calorieTarget) / data.plan.calorieTarget) * 25 : 0) +
+    (data.plan.proteinTarget ? Math.min(25, protein / data.plan.proteinTarget * 25) : 0) +
+    (data.plan.exercises.length ? data.completedExercises.length / data.plan.exercises.length * 35 : 0) +
+    (data.checkin.sleepHours ? Math.min(15, data.checkin.sleepHours / 8 * 15) : 0)
+  ))
+
+  return {
+    date,
+    checkin: data.checkin,
+    foods,
+    completedExercises: data.completedExercises,
+    completedCardio: data.completedCardio,
+    plan: data.plan,
+    score
+  }
+}
 
 export default function App() {
   const publicUserMode = import.meta.env.VITE_PUBLIC_USER_MODE === 'true'
@@ -40,6 +80,31 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem('fit-ai-settings') || '') } catch { return { provider: 'None', apiKey: '', model: 'deepseek-chat' } }
   })
   const importRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const today = localDateString()
+    setData(current => {
+      if (current.todayDate === today) return current
+      if (!current.onboarded) return { ...current, todayDate: today }
+
+      const previousDate = current.todayDate || today
+      const hasDailyWork = current.completedExercises.length > 0 || current.completedCardio || current.foods.some(food => (food.loggedDate || previousDate) === previousDate) || current.checkin.sleepHours > 0 || current.checkin.waterMl > 0
+      const currentHistory = current.dailyHistory || []
+      const history = hasDailyWork
+        ? [dailyHistoryEntry(current, previousDate), ...currentHistory.filter(day => day.date !== previousDate)].slice(0, 370)
+        : currentHistory
+
+      return {
+        ...current,
+        todayDate: today,
+        lastDailyPromptDate: '',
+        checkin: emptyCheckin(current.profile.sessionDuration),
+        completedExercises: [],
+        completedCardio: false,
+        dailyHistory: history
+      }
+    })
+  }, [])
 
   useEffect(() => saveData(data, localUsername), [data, localUsername])
   useEffect(() => {
@@ -83,50 +148,61 @@ export default function App() {
   if (!supabaseEnabled && !localUsername) return <AccountGate cloudEnabled={false} onLogin={async (account, password) => { const active = await loginLocalUser(account, password); setLocalUsername(active); setData(loadData(active)) }} onRegister={async (account, password, name) => { const active = await registerLocalUser(account, password, name); setLocalUsername(active); setData(loadData(active)) }} />
 
   if (!data.onboarded) return <Onboarding profile={data.profile} onComplete={async profile => {
+    const todayStr = localDateString()
     const checkin = { ...data.checkin, availableMinutes: profile.sessionDuration }
-    update({ profile, checkin, onboarded: true })
+    update({ profile, checkin, onboarded: true, todayDate: todayStr, lastDailyPromptDate: todayStr })
     if (cloudUser) {
       saveProfile(cloudUser.id, profile).catch(() => {})
-      const todayStr = new Date().toISOString().slice(0, 10)
       saveBodyMetricsEntry(cloudUser.id, todayStr, profile.weightKg).catch(() => {})
     }
     try {
       const plan = await generateDailyPlan(profile, {}, checkin, '根据首次问卷生成初始训练、营养和饮水计划', ai)
       const weeklySchedule = await generateSevenDaySchedule(profile, checkin, {}, ai)
-      update({ profile, checkin, plan, weeklySchedule, onboarded: true })
-    } catch { update({ profile, checkin, onboarded: true }) }
+      update({ profile, checkin, plan, weeklySchedule, onboarded: true, todayDate: todayStr, lastDailyPromptDate: todayStr })
+    } catch { update({ profile, checkin, onboarded: true, todayDate: todayStr, lastDailyPromptDate: todayStr }) }
   }} />
 
   const saveCheckinAndGenerate = async (checkin: AppData['checkin']) => {
     setLoading(true)
-    const todayStr = new Date().toISOString().slice(0, 10)
+    const todayStr = localDateString()
     if (cloudUser) saveDailyCheckin(cloudUser.id, checkin, todayStr).catch(() => {})
     try {
       const plan = await generateDailyPlan(data.profile, { foods: data.foods, weights: data.weightHistory, previousPlan: data.plan }, checkin, '根据我刚更新的今日状态重新生成今天的训练和有氧计划', ai)
       const weeklySchedule = await generateSevenDaySchedule(data.profile, checkin, { foods: data.foods, weights: data.weightHistory }, ai)
-      update({ checkin, plan, weeklySchedule, completedExercises: [], completedCardio: false, adjustmentLogs: [...data.adjustmentLogs, { date: new Date().toISOString(), reason: '今日状态更新', change: `${plan.trainingType} / ${plan.intensity} / 有氧${plan.cardio.duration}分钟` }] })
+      update({ checkin, plan, weeklySchedule, completedExercises: [], completedCardio: false, todayDate: todayStr, lastDailyPromptDate: todayStr, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: '今日状态更新', change: `${plan.trainingType} / ${plan.intensity} / 有氧${plan.cardio.duration}分钟` }] })
       setModal(null)
     } catch (error) {
       if (checkin.pain.trim()) {
         const safetyPlan = generateRulePlan(data.profile, checkin)
         update({ checkin, plan: safetyPlan, completedExercises: [], completedCardio: false })
-      } else update({ checkin })
+      } else update({ checkin, todayDate: todayStr, lastDailyPromptDate: todayStr })
       setCoachReply(`AI 暂时不可用，今日状态已保存，但训练计划未自动改动：${error instanceof Error ? error.message : '未知错误'}`)
       setModal(null)
     } finally { setLoading(false) }
   }
+
+  const todayStr = localDateString()
+  const shouldRequireDailyCheckin = data.onboarded && new Date().getHours() >= 6 && data.lastDailyPromptDate !== todayStr
+  if (shouldRequireDailyCheckin) return <main className="mx-auto flex min-h-dvh w-full max-w-[min(430px,100dvw)] flex-col bg-paper px-4 py-[max(1.25rem,env(safe-area-inset-top))] sm:px-5">
+    <div className="mb-5">
+      <p className="text-sm text-black/45">{formatLocalDate(new Date(), { month: 'long', day: 'numeric', weekday: 'short' })}</p>
+      <h1 className="mt-1 text-2xl font-extrabold">先完成今日状态</h1>
+      <p className="mt-2 text-sm leading-6 text-black/55">每天 6 点后第一次打开时，先记录睡眠、疲劳和训练意愿，AI 会据此生成今天的新计划。</p>
+    </div>
+    <CheckinPanel data={data} loading={loading} submitLabel="保存并进入今日计划" onSave={saveCheckinAndGenerate} />
+  </main>
 
   const talkToCoach = async () => {
     if (!message.trim()) return
     setLoading(true)
     try {
       const result = await processCoachMessage(data.profile, { foods: data.foods, weights: data.weightHistory }, data.checkin, message, ai)
-      const newFoods: FoodLog[] = result.foods.map(food => ({ ...food, id: crypto.randomUUID(), loggedDate: new Date().toISOString().slice(0, 10) }))
+      const newFoods: FoodLog[] = result.foods.map(food => ({ ...food, id: crypto.randomUUID(), loggedDate: localDateString() }))
       const patch: Partial<AppData> = {}
       if (newFoods.length) patch.foods = [...data.foods, ...newFoods]
       if (result.plan) {
         patch.plan = result.plan
-        patch.adjustmentLogs = [...data.adjustmentLogs, { date: new Date().toISOString(), reason: message, change: `${result.plan.trainingType} / ${result.plan.intensity}` }]
+        patch.adjustmentLogs = [...data.adjustmentLogs, { date: localDateTimeString(), reason: message, change: `${result.plan.trainingType} / ${result.plan.intensity}` }]
       }
       if (Object.keys(patch).length) update(patch)
       const foodSummary = newFoods.length ? `\n已加入 ${newFoods.length} 条饮食记录：${newFoods.map(food => `${food.name} ${food.calories} kcal`).join('；')}` : ''
@@ -148,16 +224,16 @@ export default function App() {
       const result = await analyzeLiveWorkoutFeedback(data.profile, data.plan, message, ai)
       if (result.exerciseId && (result.weight || result.sets || result.reps)) {
         const exercises = data.plan.exercises.map(exercise => exercise.id === result.exerciseId ? { ...exercise, weight: result.weight || exercise.weight, sets: result.sets || exercise.sets, reps: result.reps || exercise.reps } : exercise)
-        update({ plan: { ...data.plan, exercises }, adjustmentLogs: [...data.adjustmentLogs, { date: new Date().toISOString(), reason: message, change: result.reply }] })
+        update({ plan: { ...data.plan, exercises }, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: message, change: result.reply }] })
       }
       return result.reply
     }} onFinish={() => setModal('finishWorkout')} onLowerWeight={exercise => {
       const current = Number.parseFloat(exercise.weight) || 0
       const next = Math.max(0, current - (exercise.equipment === '哑铃' ? 2 : 5))
       const exercises = data.plan.exercises.map(item => item.id === exercise.id ? { ...item, weight: `${next} kg` } : item)
-      update({ plan: { ...data.plan, exercises }, adjustmentLogs: [...data.adjustmentLogs, { date: new Date().toISOString(), reason: `${exercise.name} 当前重量无法完成`, change: `建议重量从 ${exercise.weight} 降到 ${next} kg` }] })
+      update({ plan: { ...data.plan, exercises }, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: `${exercise.name} 当前重量无法完成`, change: `建议重量从 ${exercise.weight} 降到 ${next} kg` }] })
     }} onReplace={exercise => { setSelected(exercise); setModal('replace') }} onDetail={exercise => { setSelected(exercise); setModal('detail') }} />
-    if (tab === 'nutrition') return <Nutrition data={data} onAdd={() => { setSelectedFood(null); setModal('food') }} onEdit={food => { setSelectedFood(food); setModal('food') }} onDelete={id => update({ foods: data.foods.filter(f => f.id !== id) })} onWaterChange={waterMl => update({ checkin: { ...data.checkin, waterMl } })} onNutritionPlan={async () => { setNutritionPlan(null); setModal('nutritionPlan'); setLoading(true); const today = new Date().toISOString().slice(0, 10); const result = await generatePersonalizedNutritionPlan(data.profile, data.checkin, data.plan, data.foods.filter(food => (food.loggedDate || today) === today), ai); setNutritionPlan(result); setLoading(false) }} />
+    if (tab === 'nutrition') return <Nutrition data={data} onAdd={() => { setSelectedFood(null); setModal('food') }} onEdit={food => { setSelectedFood(food); setModal('food') }} onDelete={id => update({ foods: data.foods.filter(f => f.id !== id) })} onWaterChange={waterMl => update({ checkin: { ...data.checkin, waterMl } })} onNutritionPlan={async () => { setNutritionPlan(null); setModal('nutritionPlan'); setLoading(true); const today = localDateString(); const result = await generatePersonalizedNutritionPlan(data.profile, data.checkin, data.plan, data.foods.filter(food => (food.loggedDate || today) === today), ai); setNutritionPlan(result); setLoading(false) }} />
     if (tab === 'progress') return <Progress data={data} onReport={() => setModal('report')} onCalendar={() => setModal('calendar')} />
     return <Library data={data} onDetail={exercise => { setSelected(exercise); setModal('detail') }} onFavorite={id => update({ favoriteExercises: data.favoriteExercises.includes(id) ? data.favoriteExercises.filter(x => x !== id) : [...data.favoriteExercises, id] })} />
   }
@@ -167,8 +243,8 @@ export default function App() {
     try { const parsed = JSON.parse(await file.text()); setData({ ...data, ...parsed }); alert('数据导入成功') } catch { alert('JSON 文件无效') }
   }
 
-  return <div className="min-h-dvh bg-[#e9ece7]">
-    <main className="mx-auto min-h-dvh w-full max-w-[430px] bg-paper px-5 pb-28 pt-6 shadow-app">{renderPage()}</main>
+  return <div className="min-h-dvh overflow-x-hidden bg-[#e9ece7]">
+    <main className="mx-auto min-h-dvh w-full max-w-[min(430px,100dvw)] bg-paper px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] shadow-app sm:px-5">{renderPage()}</main>
     <BottomNav tab={tab} onChange={setTab} />
 
     {modal === 'checkin' && <CheckinModal data={data} loading={loading} onSave={saveCheckinAndGenerate} onClose={() => setModal(null)} />}
@@ -183,7 +259,7 @@ export default function App() {
     {modal === 'settings' && <Modal title="设置" onClose={() => setModal(null)}>
       <div className="mb-5 flex items-center gap-3 rounded-lg bg-white p-4"><span className="grid h-12 w-12 place-items-center rounded-lg bg-lime text-lg font-extrabold">{data.profile.name.slice(0,1)}</span><span><strong>{data.profile.name}</strong><small className="block text-black/45">{data.profile.goalType} · {data.profile.goalWeeks} 周</small></span></div>
       <label className="block text-sm font-bold">姓名<input className={fieldClass} value={data.profile.name} onChange={e => update({ profile: { ...data.profile, name: e.target.value } })} /></label>
-      <div className="mt-4 grid grid-cols-2 gap-3"><label className="text-sm font-bold">当前体重<input type="number" className={fieldClass} value={data.profile.weightKg || ''} onFocus={event => event.currentTarget.select()} onChange={e => { const val = +e.target.value; const today = new Date().toISOString().slice(0, 10); const i = data.weightHistory.findIndex(w => w.date === today); update({ profile: { ...data.profile, weightKg: val }, weightHistory: i >= 0 ? data.weightHistory.map((w, idx) => idx === i ? { ...w, weight: val } : w) : [...data.weightHistory, { date: today, weight: val, waist: 0 }] }) }} onBlur={e => { if (cloudUser) { const val = +e.target.value; if (val > 0) saveBodyMetricsEntry(cloudUser.id, new Date().toISOString().slice(0, 10), val).catch(() => {}) } }} /></label><label className="text-sm font-bold">目标体重<input type="number" className={fieldClass} value={data.profile.targetWeightKg || ''} onFocus={event => event.currentTarget.select()} onChange={e => update({ profile: { ...data.profile, targetWeightKg: +e.target.value } })} /></label></div>
+      <div className="mt-4 grid grid-cols-2 gap-3"><label className="text-sm font-bold">当前体重<input type="number" className={fieldClass} value={data.profile.weightKg || ''} onFocus={event => event.currentTarget.select()} onChange={e => { const val = +e.target.value; const today = localDateString(); const i = data.weightHistory.findIndex(w => w.date === today); update({ profile: { ...data.profile, weightKg: val }, weightHistory: i >= 0 ? data.weightHistory.map((w, idx) => idx === i ? { ...w, weight: val } : w) : [...data.weightHistory, { date: today, weight: val, waist: 0 }] }) }} onBlur={e => { if (cloudUser) { const val = +e.target.value; if (val > 0) saveBodyMetricsEntry(cloudUser.id, localDateString(), val).catch(() => {}) } }} /></label><label className="text-sm font-bold">目标体重<input type="number" className={fieldClass} value={data.profile.targetWeightKg || ''} onFocus={event => event.currentTarget.select()} onChange={e => update({ profile: { ...data.profile, targetWeightKg: +e.target.value } })} /></label></div>
       {!publicUserMode && <><h3 className="mb-3 mt-6 font-extrabold">AI 接入</h3>
       <Segmented options={['None','DeepSeek','OpenAI'] as AISettings['provider'][]} value={ai.provider} onChange={provider => setAi({ ...ai, provider, model: provider === 'OpenAI' ? 'gpt-4.1-mini' : 'deepseek-chat' })} />
       <label className="mt-3 block text-sm font-bold">API Key<input type="password" className={fieldClass} value={ai.apiKey} onChange={e => setAi({ ...ai, apiKey: e.target.value })} placeholder="仅保存在当前设备" /></label>
@@ -224,9 +300,9 @@ export default function App() {
       try {
         const result = await generateWorkoutAdjustment(data.profile, { plan: data.plan, completedExercises: data.completedExercises }, feedback, ai) as { reply?: string; volumeChangePercent?: number; reason?: string }
         const volumeChange = Number(result.volumeChangePercent) || 0
-        update({ plan: { ...data.plan, volumeChange }, adjustmentLogs: [...data.adjustmentLogs, { date: new Date().toISOString(), reason: result.reason || feedback, change: result.reply || `下次训练量调整 ${volumeChange}%` }] })
+        update({ plan: { ...data.plan, volumeChange }, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: result.reason || feedback, change: result.reply || `下次训练量调整 ${volumeChange}%` }] })
         if (cloudUser) {
-          const todayStr = new Date().toISOString().slice(0, 10)
+          const todayStr = localDateString()
           saveWorkoutSession(cloudUser.id, { sessionDate: todayStr, status: 'completed', plan: data.plan, completedExercises: data.completedExercises, completedCardio: data.completedCardio, feedback }).catch(() => {})
         }
         setCoachReply(result.reply || '训练已保存，后续计划已根据反馈更新。')
@@ -234,15 +310,19 @@ export default function App() {
       } catch (error) { setCoachReply(error instanceof Error ? error.message : '反馈分析失败'); setModal(null) }
       finally { setLoading(false) }
     }} />}
-    <div className="pointer-events-none fixed bottom-[76px] left-1/2 z-40 flex w-full max-w-[430px] -translate-x-1/2 justify-end px-4">
+    <div className="pointer-events-none fixed bottom-[76px] left-1/2 z-40 flex w-full max-w-[min(430px,100dvw)] -translate-x-1/2 justify-end px-4">
       <button onClick={() => setModal('coach')} title="打开 AI 教练" className="pointer-events-auto grid h-14 w-14 place-items-center rounded-full bg-cobalt text-white shadow-[0_8px_24px_rgba(39,93,245,.38)] active:scale-95"><Bot size={25} /></button>
     </div>
   </div>
 }
 
 function CheckinModal({ data, loading, onSave, onClose }: { data: AppData; loading: boolean; onSave: (checkin: AppData['checkin']) => void; onClose: () => void }) {
+  return <Modal title="今日状态" onClose={onClose}><CheckinPanel data={data} loading={loading} onSave={onSave} /></Modal>
+}
+
+function CheckinPanel({ data, loading, submitLabel = '保存并让 AI 生成计划', onSave }: { data: AppData; loading: boolean; submitLabel?: string; onSave: (checkin: AppData['checkin']) => void }) {
   const [form, setForm] = useState(data.checkin)
-  return <Modal title="今日状态" onClose={onClose}><div className="space-y-5">
+  return <div className="space-y-5">
     <p className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-800">修改过程中只保存在当前表单，不会调用 AI。点击底部按钮后才会保存并生成新计划。</p>
     <label className="block text-sm font-bold">睡眠：{form.sleepHours} 小时<input type="range" min="3" max="10" step=".5" className="mt-3 w-full accent-black" value={form.sleepHours} onChange={e => setForm({ ...form, sleepHours: +e.target.value })} /></label>
     <label className="block text-sm font-bold">压力：{form.stress} / 5<input type="range" min="1" max="5" className="mt-3 w-full accent-black" value={form.stress} onChange={e => setForm({ ...form, stress: +e.target.value })} /></label>
@@ -255,8 +335,8 @@ function CheckinModal({ data, loading, onSave, onClose }: { data: AppData; loadi
     <label className="flex items-center justify-between rounded-lg bg-white p-4 text-sm font-bold">今天想做有氧<input type="checkbox" className="h-5 w-5 accent-black" checked={form.wantsCardio} onChange={e => setForm({ ...form, wantsCardio: e.target.checked })} /></label>
     {form.wantsCardio && <div><div className="mb-2 text-sm font-bold">喜欢的有氧方式</div><div className="grid grid-cols-2 gap-2">{['跑步机坡度走','户外跑步','健身单车','椭圆机','划船机','跳绳'].map(type => <button key={type} onClick={() => setForm({ ...form, cardioType: type })} className={`min-h-11 rounded-lg border px-2 text-xs font-bold ${form.cardioType === type ? 'border-cobalt bg-cobalt text-white' : 'border-black/10 bg-white'}`}>{type}</button>)}</div></div>}
     <label className="block text-sm font-bold">备注<textarea className={`${fieldClass} min-h-20 py-3`} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} placeholder="例如：今天下班较晚，腿有点沉" /></label>
-    <button disabled={loading} onClick={() => onSave(form)} className={`${primaryButton} flex w-full items-center justify-center gap-2`}>{loading && <RefreshCw size={17} className="animate-spin" />}{loading ? 'AI 正在重算计划' : '保存并让 AI 生成计划'}</button>
-  </div></Modal>
+    <button disabled={loading} onClick={() => onSave(form)} className={`${primaryButton} flex w-full items-center justify-center gap-2`}>{loading && <RefreshCw size={17} className="animate-spin" />}{loading ? 'AI 正在重算计划' : submitLabel}</button>
+  </div>
 }
 
 function FoodModal({ ai, initialFood, onSave, onClose }: { ai: AISettings; initialFood: FoodLog | null; onSave: (food: FoodLog) => void; onClose: () => void }) {
@@ -280,7 +360,7 @@ function FoodModal({ ai, initialFood, onSave, onClose }: { ai: AISettings; initi
     <div className="grid grid-cols-2 gap-3">{([['calories','热量 kcal'],['protein','蛋白质 g'],['carbs','碳水 g'],['fat','脂肪 g']] as const).map(([key, label]) => <label key={key} className="text-sm font-bold">{label}<input inputMode="decimal" className={fieldClass} value={food[key]} onFocus={event => event.currentTarget.select()} onChange={event => setFood({ ...food, [key]: event.target.value.replace(/[^0-9.]/g, '') })} placeholder="0" /></label>)}</div>
     {status && <p className={`rounded-lg p-3 text-xs leading-5 ${food.estimated ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-800'}`}>{status}</p>}
     <label className="flex items-center justify-between rounded-lg bg-white p-4 text-sm font-bold">外食<input type="checkbox" checked={food.ateOut} onChange={e => setFood({ ...food, ateOut: e.target.checked })} /></label>
-    <button disabled={!food.name} onClick={() => onSave({ id: initialFood?.id || crypto.randomUUID(), loggedDate: initialFood?.loggedDate || new Date().toISOString().slice(0, 10), name: food.name, meal: food.meal, amount: food.amount, calories: numeric(food.calories), protein: numeric(food.protein), carbs: numeric(food.carbs), fat: numeric(food.fat), ateOut: food.ateOut, estimated: food.estimated, sourceNote: food.sourceNote })} className={`${primaryButton} w-full`}>保存记录</button>
+    <button disabled={!food.name} onClick={() => onSave({ id: initialFood?.id || crypto.randomUUID(), loggedDate: initialFood?.loggedDate || localDateString(), name: food.name, meal: food.meal, amount: food.amount, calories: numeric(food.calories), protein: numeric(food.protein), carbs: numeric(food.carbs), fat: numeric(food.fat), ateOut: food.ateOut, estimated: food.estimated, sourceNote: food.sourceNote })} className={`${primaryButton} w-full`}>保存记录</button>
   </div></Modal>
 }
 
@@ -290,40 +370,81 @@ function FinishWorkoutModal({ loading, onSave, onClose }: { loading: boolean; on
 }
 
 function CalendarModal({ data, loading, onRegenerate, onClose }: { data: AppData; loading: boolean; onRegenerate: () => void; onClose: () => void }) {
-  const formatDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
   const todayDate = new Date()
-  const today = formatDate(todayDate)
+  const today = localDateString(todayDate)
   const [selectedDate, setSelectedDate] = useState(today)
   const [expanded, setExpanded] = useState(false)
+  const [viewMonth, setViewMonth] = useState(startOfLocalMonth(todayDate))
+  const historyEntries = data.dailyHistory || []
+  const selectedHistory = historyEntries.find(day => day.date === selectedDate)
+
   const dayForDate = (date: Date, index: number) => {
-    const key = formatDate(date)
+    const key = localDateString(date)
     const exact = data.weeklySchedule.find(day => day.date === key)
     if (exact) return exact
     const template = data.weeklySchedule[((index % data.weeklySchedule.length) + data.weeklySchedule.length) % data.weeklySchedule.length]
-    return { ...template, date: key, weekday: new Intl.DateTimeFormat('zh-CN', { weekday: 'short' }).format(date), status: template.trainingType === 'Rest' ? 'rest' as const : 'upcoming' as const }
+    return { ...template, date: key, weekday: localWeekday(date), status: template.trainingType === 'Rest' ? 'rest' as const : 'upcoming' as const }
   }
-  const rollingDays = Array.from({ length: 28 }, (_, index) => { const date = new Date(todayDate); date.setDate(date.getDate() + index); return dayForDate(date, index) })
-  const monthStart = new Date(todayDate.getFullYear(), todayDate.getMonth(), 1)
+
+  const rollingDays = Array.from({ length: 28 }, (_, index) => {
+    const date = new Date(todayDate)
+    date.setDate(date.getDate() + index)
+    return dayForDate(date, index)
+  })
+  const monthStart = startOfLocalMonth(viewMonth)
   const mondayOffset = (monthStart.getDay() + 6) % 7
-  const gridStart = new Date(monthStart); gridStart.setDate(monthStart.getDate() - mondayOffset)
-  const monthDays = Array.from({ length: 42 }, (_, index) => { const date = new Date(gridStart); date.setDate(gridStart.getDate() + index); return { ...dayForDate(date, Math.round((date.getTime() - todayDate.getTime()) / 86400000)), inMonth: date.getMonth() === todayDate.getMonth() } })
+  const gridStart = new Date(monthStart)
+  gridStart.setDate(monthStart.getDate() - mondayOffset)
+  const monthDays = Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(gridStart)
+    date.setDate(gridStart.getDate() + index)
+    return { ...dayForDate(date, Math.round((date.getTime() - todayDate.getTime()) / 86400000)), inMonth: date.getMonth() === viewMonth.getMonth() }
+  })
   const visibleDays = expanded ? monthDays : rollingDays
-  const selected = visibleDays.find(day => day.date === selectedDate) || rollingDays[0]
-  const foods = data.foods.filter(food => (food.loggedDate || today) === selected?.date)
+  const selected = visibleDays.find(day => day.date === selectedDate) || dayForDate(parseLocalDate(selectedDate), 0)
+  const foods = selectedDate === today ? data.foods.filter(food => (food.loggedDate || today) === today) : selectedHistory?.foods ?? []
   const calories = foods.reduce((sum, food) => sum + food.calories, 0)
   const protein = foods.reduce((sum, food) => sum + food.protein, 0)
-  const todayComplete = selected?.date === today && data.completedExercises.length >= data.plan.exercises.length && (!data.plan.cardio.enabled || data.completedCardio) && protein >= data.plan.proteinTarget && data.checkin.waterMl >= data.plan.waterTarget
-  return <Modal title="训练计划日历" onClose={onClose}><div className="mb-3 flex items-center justify-between"><strong className="text-sm">{new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long' }).format(todayDate)}</strong><button onClick={() => setExpanded(value => !value)} className="flex min-h-9 items-center gap-2 rounded-lg bg-white px-3 text-xs font-bold">{expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}{expanded ? '收起' : '展开月历'}</button></div><div className={expanded ? 'grid grid-cols-7 gap-1' : 'scrollbar-none -mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-2'}>{visibleDays.map(day => {
-    const dayFoods = data.foods.filter(food => (food.loggedDate || today) === day.date)
-    const dayProtein = dayFoods.reduce((sum, food) => sum + food.protein, 0)
-    const completed = day.status === 'completed' || (day.date === today && data.completedExercises.length >= data.plan.exercises.length && (!data.plan.cardio.enabled || data.completedCardio) && dayProtein >= data.plan.proteinTarget && data.checkin.waterMl >= data.plan.waterTarget)
-    const active = day.date === selectedDate
-    return <button key={day.date} onClick={() => setSelectedDate(day.date)} className={`${expanded ? 'aspect-[.78] min-w-0' : 'aspect-[.78] w-[calc((100%-1.5rem)/4)] min-w-[72px] shrink-0 snap-start'} rounded-lg border p-1 text-center ${'inMonth' in day && !day.inMonth ? 'opacity-35' : ''} ${completed ? 'border-cobalt bg-cobalt text-white' : active ? 'border-ink bg-white' : 'border-black/5 bg-white'}`}><small className={`block text-[9px] ${completed ? 'text-white/70' : 'text-black/35'}`}>{day.weekday}</small><strong className="mt-1 block text-sm">{Number(day.date.slice(-2))}</strong><span className={`mx-auto mt-2 block h-1.5 w-1.5 rounded-full ${day.trainingType === 'Rest' ? 'bg-black/20' : completed ? 'bg-white' : 'bg-lime'}`} /></button>
-  })}</div><div className="mt-3 flex items-center gap-4 text-[10px] text-black/45"><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-cobalt" />完成目标</span><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-lime" />计划训练</span><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-black/20" />休息</span></div>{selected && <Card className={`mt-4 ${todayComplete ? '!border-cobalt !bg-blue-50' : ''}`}><div className="flex items-center justify-between"><div><small className="text-black/40">{selected.date} · {selected.weekday}</small><h3 className="mt-1 font-extrabold">{selected.focus}</h3></div>{todayComplete && <span className="rounded bg-cobalt px-2 py-1 text-xs font-bold text-white">已完成</span>}</div><p className="mt-2 text-sm text-black/55">{selected.trainingType} · {selected.duration} 分钟{selected.cardioMinutes ? ` · 有氧 ${selected.cardioMinutes} 分钟` : ''}</p><div className="mt-4 border-t border-black/6 pt-3"><div className="flex justify-between text-xs"><strong>饮食记录</strong><span>{foods.length ? `${calories} kcal · ${protein}g 蛋白` : '暂无记录'}</span></div>{foods.length ? <p className="mt-2 text-xs leading-5 text-black/45">{foods.map(food => food.name).join('、')}</p> : <p className="mt-2 text-xs text-black/45">目标 {data.plan.calorieTarget} kcal · 蛋白质 {data.plan.proteinTarget}g</p>}</div></Card>}<button disabled={loading} onClick={onRegenerate} className={`${primaryButton} mt-4 flex w-full items-center justify-center gap-2`}><RefreshCw size={17} className={loading ? 'animate-spin' : ''} />AI 重新安排</button></Modal>
+  const plan = selectedDate === today ? data.plan : selectedHistory?.plan
+  const completedExercises = selectedDate === today ? data.completedExercises : selectedHistory?.completedExercises ?? []
+  const completedCardio = selectedDate === today ? data.completedCardio : selectedHistory?.completedCardio ?? false
+  const checkin = selectedDate === today ? data.checkin : selectedHistory?.checkin
+  const completeGoal = selectedDate === today
+    ? data.completedExercises.length >= data.plan.exercises.length && (!data.plan.cardio.enabled || data.completedCardio) && protein >= data.plan.proteinTarget && data.checkin.waterMl >= data.plan.waterTarget
+    : Boolean(selectedHistory && selectedHistory.score >= 80)
+  const isRest = selected.trainingType === 'Rest'
+
+  return <Modal title="训练计划日历" onClose={onClose}>
+    <div className="mb-3 flex items-center justify-between gap-2">
+      <button onClick={() => setViewMonth(addLocalMonths(viewMonth, -1))} title="上个月" className="grid h-9 w-9 place-items-center rounded-lg bg-white"><ChevronLeft size={17} /></button>
+      <strong className="text-sm">{formatLocalDate(viewMonth, { year: 'numeric', month: 'long' })}</strong>
+      <button onClick={() => setViewMonth(addLocalMonths(viewMonth, 1))} title="下个月" className="grid h-9 w-9 place-items-center rounded-lg bg-white"><ChevronRight size={17} /></button>
+      <button onClick={() => setExpanded(value => !value)} className="flex min-h-9 items-center gap-2 rounded-lg bg-white px-3 text-xs font-bold">{expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}{expanded ? '收起' : '展开'}</button>
+    </div>
+    <div className={expanded ? 'grid grid-cols-7 gap-1' : 'scrollbar-none -mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-2'}>
+      {visibleDays.map(day => {
+        const history = historyEntries.find(item => item.date === day.date)
+        const dayFoods = day.date === today ? data.foods.filter(food => (food.loggedDate || today) === today) : history?.foods ?? []
+        const dayProtein = dayFoods.reduce((sum, food) => sum + food.protein, 0)
+        const completed = history ? history.score >= 80 : day.date === today && data.completedExercises.length >= data.plan.exercises.length && (!data.plan.cardio.enabled || data.completedCardio) && dayProtein >= data.plan.proteinTarget && data.checkin.waterMl >= data.plan.waterTarget
+        const active = day.date === selectedDate
+        return <button key={day.date} onClick={() => setSelectedDate(day.date)} className={`${expanded ? 'aspect-[.78] min-w-0' : 'aspect-[.78] w-[calc((100%-1.5rem)/4)] min-w-[72px] shrink-0 snap-start'} rounded-lg border p-1 text-center ${'inMonth' in day && !day.inMonth ? 'opacity-35' : ''} ${completed ? 'border-cobalt bg-cobalt text-white' : active ? 'border-ink bg-white' : 'border-black/5 bg-white'}`}><small className={`block text-[9px] ${completed ? 'text-white/70' : 'text-black/35'}`}>{day.weekday}</small><strong className="mt-1 block text-sm">{Number(day.date.slice(-2))}</strong><span className={`mx-auto mt-2 block h-1.5 w-1.5 rounded-full ${day.trainingType === 'Rest' ? 'bg-black/20' : completed ? 'bg-white' : 'bg-lime'}`} /></button>
+      })}
+    </div>
+    <div className="mt-3 flex flex-wrap items-center gap-4 text-[10px] text-black/45"><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-cobalt" />完成目标</span><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-lime" />计划训练</span><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-black/20" />休息</span></div>
+    {selected && <Card className={`mt-4 ${completeGoal ? '!border-cobalt !bg-blue-50' : ''}`}>
+      <div className="flex items-start justify-between gap-3"><div><small className="text-black/40">{selected.date} · {selected.weekday}</small><h3 className="mt-1 font-extrabold">{plan?.focus || selected.focus}</h3></div><span className={`shrink-0 rounded px-2 py-1 text-xs font-bold ${completeGoal ? 'bg-cobalt text-white' : isRest ? 'bg-black/10 text-black/50' : 'bg-lime text-ink'}`}>{completeGoal ? '完成目标' : isRest ? '休息' : '计划训练'}</span></div>
+      <p className="mt-2 text-sm text-black/55">{selected.trainingType} · {(plan?.duration ?? selected.duration)} 分钟{plan?.cardio.enabled ? ` · 有氧 ${plan.cardio.duration} 分钟` : selected.cardioMinutes ? ` · 有氧 ${selected.cardioMinutes} 分钟` : ''}</p>
+      <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs"><div className="rounded-lg bg-white p-3"><strong className="block">{completedExercises.length}/{plan?.exercises.length ?? 0}</strong><span className="text-black/40">力量</span></div><div className="rounded-lg bg-white p-3"><strong className="block">{completedCardio ? '已完成' : '未完成'}</strong><span className="text-black/40">有氧</span></div><div className="rounded-lg bg-white p-3"><strong className="block">{selectedHistory?.score ?? (completeGoal ? 100 : 0)}</strong><span className="text-black/40">评分</span></div></div>
+      <div className="mt-4 border-t border-black/6 pt-3"><div className="flex justify-between text-xs"><strong>饮食记录</strong><span>{foods.length ? `${calories} kcal · ${protein}g 蛋白` : '暂无记录'}</span></div>{foods.length ? <p className="mt-2 text-xs leading-5 text-black/45">{foods.map(food => food.name).join('、')}</p> : <p className="mt-2 text-xs text-black/45">目标 {plan?.calorieTarget ?? data.plan.calorieTarget} kcal · 蛋白质 {plan?.proteinTarget ?? data.plan.proteinTarget}g</p>}</div>
+      {checkin && <div className="mt-3 rounded-lg bg-white p-3 text-xs leading-5 text-black/50">状态：睡眠 {checkin.sleepHours}h · 疲劳 {checkin.fatigue}/5 · 饮水 {checkin.waterMl}ml</div>}
+    </Card>}
+    <button disabled={loading} onClick={onRegenerate} className={`${primaryButton} mt-4 flex w-full items-center justify-center gap-2`}><RefreshCw size={17} className={loading ? 'animate-spin' : ''} />AI 重新安排</button>
+  </Modal>
 }
 
 function ReportModal({ data, cloudUserId, onClose }: { data: AppData; cloudUserId?: string; onClose: () => void }) {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = localDateString()
   const foods = data.foods.filter(food => (food.loggedDate || today) === today)
   const calories = foods.reduce((sum, food) => sum + food.calories, 0)
   const protein = foods.reduce((sum, food) => sum + food.protein, 0)
@@ -334,7 +455,7 @@ function ReportModal({ data, cloudUserId, onClose }: { data: AppData; cloudUserI
     if (!cloudUserId) return
     const d = new Date(); const dow = d.getDay()
     const monday = new Date(d); monday.setDate(monday.getDate() - ((dow + 6) % 7))
-    saveWeeklyReport(cloudUserId, monday.toISOString().slice(0, 10), { score, date: today, nutrition: { calories, protein }, workout: { completed: data.completedExercises.length, total: data.plan.exercises.length, rate: workoutRate } }).catch(() => {})
+    saveWeeklyReport(cloudUserId, localDateString(monday), { score, date: today, nutrition: { calories, protein }, workout: { completed: data.completedExercises.length, total: data.plan.exercises.length, rate: workoutRate } }).catch(() => {})
   }, [cloudUserId])
   return <Modal title="本周报告" onClose={onClose}><div className="rounded-xl bg-ink p-5 text-white"><small className="text-white/45">当前记录评分</small><strong className="mt-2 block text-4xl text-lime">{score}</strong><p className="mt-3 text-sm text-white/65">未记录项目按 0 分计算</p></div><div className="mt-4 space-y-3"><Card><strong className="text-sm">营养</strong><p className="mt-2 text-sm text-black/55">今日 {calories} kcal，蛋白质 {protein}g。{foods.length ? '统计仅来自实际饮食记录。' : '暂无饮食记录。'}</p></Card><Card><strong className="text-sm">训练</strong><p className="mt-2 text-sm text-black/55">已完成 {data.completedExercises.length}/{data.plan.exercises.length} 个动作，完成率 {workoutRate}%。</p></Card><Card><strong className="text-sm">身体数据</strong><p className="mt-2 text-sm text-black/55">{data.weightHistory.length ? `已有 ${data.weightHistory.length} 条体重/腰围记录。` : '暂无体重和腰围趋势记录。'}</p></Card></div></Modal>
 }

@@ -3,10 +3,11 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { CalendarDays, FileText, Minus } from 'lucide-react'
 import type { AppData } from '../types'
 import { Card, PageHeader, ProgressBar, primaryButton } from '../components/ui'
+import { localDateString } from '../services/dateUtils'
 
 export default function Progress({ data, onReport, onCalendar }: { data: AppData; onReport: () => void; onCalendar: () => void }) {
   const [metric, setMetric] = useState<'weight' | 'waist'>('weight')
-  const today = new Date().toISOString().slice(0, 10)
+  const today = localDateString()
   const todayFoods = data.foods.filter(food => (food.loggedDate || today) === today)
   const calories = todayFoods.reduce((sum, food) => sum + food.calories, 0)
   const protein = todayFoods.reduce((sum, food) => sum + food.protein, 0)

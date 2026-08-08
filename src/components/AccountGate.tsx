@@ -17,7 +17,7 @@ export default function AccountGate({ cloudEnabled, onLogin, onRegister }: { clo
     } catch (value) { setError(value instanceof Error ? value.message : '操作失败') }
     finally { setLoading(false) }
   }
-  return <main className="mx-auto flex min-h-dvh max-w-[430px] flex-col bg-paper px-6 py-8">
+  return <main className="mx-auto flex min-h-dvh w-full max-w-[min(430px,100dvw)] flex-col bg-paper px-5 py-[max(2rem,env(safe-area-inset-top))] sm:px-6">
     <div className="grid h-14 w-14 place-items-center rounded-xl bg-ink text-lime"><Dumbbell size={27} /></div>
     <div className="mt-10"><p className="text-xs font-bold uppercase text-black/40">Adaptive Fit Coach</p><h1 className="mt-2 text-3xl font-extrabold">{mode === 'login' ? '登录你的账号' : '创建个人账号'}</h1><p className="mt-3 text-sm leading-6 text-black/50">{cloudEnabled ? '使用邮箱和密码登录，在不同手机上访问自己的计划和记录。' : '本地开发模式：账号数据仅保存在当前浏览器。'}</p></div>
     {mode === 'register' && <label className="mt-6 block text-sm font-bold">昵称<input className={fieldClass} value={name} onChange={event => setName(event.target.value)} placeholder="显示在首页的名字" /></label>}
