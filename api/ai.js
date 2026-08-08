@@ -109,6 +109,9 @@ export default async function handler(request, response) {
 
     const bodyData = await readJsonBody(request)
     const prompt = String(bodyData?.prompt || '').slice(0, 8000)
+    const image = typeof bodyData?.image === 'string' && bodyData.image.startsWith('data:image/')
+      ? bodyData.image.slice(0, 6_500_000)
+      : ''
 
     if (!prompt) {
       return response.status(400).send('Missing prompt')
@@ -118,17 +121,27 @@ export default async function handler(request, response) {
     const endpoint =
       provider === 'openai'
         ? 'https://api.openai.com/v1/chat/completions'
-        : 'https://api.deepseek.com/chat/completions'
+        : provider === 'qwen' || provider === 'dashscope'
+          ? (process.env.AI_BASE_URL || 'https://dashscope.aliyuncs.com/compatible-mode/v1').replace(/\/$/, '') + '/chat/completions'
+          : 'https://api.deepseek.com/chat/completions'
 
     const model =
-      process.env.AI_MODEL || (provider === 'openai' ? 'gpt-4.1-mini' : 'deepseek-chat')
+      process.env.AI_MODEL || (provider === 'openai' ? 'gpt-4.1-mini' : provider === 'qwen' || provider === 'dashscope' ? 'qwen-vl-plus' : 'deepseek-chat')
 
     const messages = [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: prompt }
+      {
+        role: 'user',
+        content: image
+          ? [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: image } }
+            ]
+          : prompt
+      }
     ]
 
-    const firstAttempt = await requestChatCompletion({ endpoint, aiKey, model, messages })
+    const firstAttempt = await requestChatCompletion({ endpoint, aiKey, model, messages, responseFormat: !image })
     if (!firstAttempt.ok) return response.status(firstAttempt.status).send(firstAttempt.text.slice(0, 1000))
 
     let cleaned = cleanJsonText(firstAttempt.content || '')

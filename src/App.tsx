@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, ChevronLeft, ChevronRight, Cloud, Download, LogOut, Maximize2, Minimize2, RefreshCw, Save, Search, Upload } from 'lucide-react'
+import { Bot, Camera, ChevronLeft, ChevronRight, Cloud, Download, Image as ImageIcon, LogOut, Maximize2, Minimize2, RefreshCw, Save, Search, Upload } from 'lucide-react'
 import type { AppData, Checkin, DailyHistoryEntry, Exercise, FoodLog, NutritionPlan, Tab } from './types'
 import { exportData, getActiveUsername, loadData, loginLocalUser, logoutLocalUser, registerLocalUser, saveData } from './services/storage'
 import { calculateTargets, generateRulePlan } from './services/ruleEngine'
-import { analyzeLiveWorkoutFeedback, estimateFoodNutrition, generateDailyPlan, generatePersonalizedNutritionPlan, generateSevenDaySchedule, generateWorkoutAdjustment, processCoachMessage, testAIConnection, type AISettings } from './services/aiCoachService'
+import { analyzeLiveWorkoutFeedback, estimateFoodFromImage, estimateFoodNutrition, generateDailyPlan, generatePersonalizedNutritionPlan, generateSevenDaySchedule, generateWorkoutAdjustment, processCoachMessage, testAIConnection, type AISettings } from './services/aiCoachService'
 import { supabaseEnabled } from './services/supabase'
 import { supabase } from './services/supabase'
 import { loadAllCloudData, saveCloudData, saveProfile, saveNutritionLog, saveDailyCheckin, saveBodyMetricsEntry, saveWorkoutSession, saveWeeklyReport, saveCoachMessage, signInWithPassword, signOut, signUpWithPassword } from './services/cloudSync'
@@ -273,7 +273,7 @@ export default function App() {
     <BottomNav tab={tab} onChange={setTab} />
 
     {modal === 'checkin' && <CheckinModal data={data} loading={loading} onSave={saveCheckinAndGenerate} onClose={() => setModal(null)} />}
-    {modal === 'food' && <FoodModal ai={ai} initialFood={selectedFood} onSave={food => { update({ foods: selectedFood ? data.foods.map(item => item.id === food.id ? food : item) : [...data.foods, food] }); if (cloudUser) saveNutritionLog(cloudUser.id, food).catch(() => {}); setSelectedFood(null); setModal(null) }} onClose={() => { setSelectedFood(null); setModal(null) }} />}
+    {modal === 'food' && <PhotoFoodModal ai={ai} initialFood={selectedFood} onSave={food => { update({ foods: selectedFood ? data.foods.map(item => item.id === food.id ? food : item) : [...data.foods, food] }); if (cloudUser) saveNutritionLog(cloudUser.id, food).catch(() => {}); setSelectedFood(null); setModal(null) }} onClose={() => { setSelectedFood(null); setModal(null) }} />}
     {modal === 'coach' && <Modal title="AI 教练" onClose={() => setModal(null)}>
       <div className="mb-4 rounded-lg bg-cobalt p-4 text-white"><div className="flex items-center gap-2 text-sm font-bold"><Bot size={18} /> 当前读取范围</div><p className="mt-2 text-xs leading-5 text-white/65">个人档案、今日状态、近期饮食、体重趋势、器械和疼痛记录。</p></div>
       <textarea className={`${fieldClass} min-h-32 py-3`} value={message} onChange={e => setMessage(e.target.value)} placeholder="例如：早上吃了两个鸡蛋和一杯牛奶，中午吃了烤牛肉拌饭。" />
@@ -286,7 +286,7 @@ export default function App() {
       <label className="block text-sm font-bold">姓名<input className={fieldClass} value={data.profile.name} onChange={e => update({ profile: { ...data.profile, name: e.target.value } })} /></label>
       <div className="mt-4 grid grid-cols-2 gap-3"><label className="text-sm font-bold">当前体重<input type="number" className={fieldClass} value={data.profile.weightKg || ''} onFocus={event => event.currentTarget.select()} onChange={e => { const val = +e.target.value; const today = localDateString(); const i = data.weightHistory.findIndex(w => w.date === today); update({ profile: { ...data.profile, weightKg: val }, weightHistory: i >= 0 ? data.weightHistory.map((w, idx) => idx === i ? { ...w, weight: val } : w) : [...data.weightHistory, { date: today, weight: val, waist: 0 }] }) }} onBlur={e => { if (cloudUser) { const val = +e.target.value; if (val > 0) saveBodyMetricsEntry(cloudUser.id, localDateString(), val).catch(() => {}) } }} /></label><label className="text-sm font-bold">目标体重<input type="number" className={fieldClass} value={data.profile.targetWeightKg || ''} onFocus={event => event.currentTarget.select()} onChange={e => update({ profile: { ...data.profile, targetWeightKg: +e.target.value } })} /></label></div>
       {!publicUserMode && <><h3 className="mb-3 mt-6 font-extrabold">AI 接入</h3>
-      <Segmented options={['None','DeepSeek','OpenAI'] as AISettings['provider'][]} value={ai.provider} onChange={provider => setAi({ ...ai, provider, model: provider === 'OpenAI' ? 'gpt-4.1-mini' : 'deepseek-chat' })} />
+      <Segmented options={['None','DeepSeek','OpenAI','Qwen'] as AISettings['provider'][]} value={ai.provider} onChange={provider => setAi({ ...ai, provider, model: provider === 'OpenAI' ? 'gpt-4.1-mini' : provider === 'Qwen' ? 'qwen-vl-plus' : 'deepseek-chat' })} />
       <label className="mt-3 block text-sm font-bold">API Key<input type="password" className={fieldClass} value={ai.apiKey} onChange={e => setAi({ ...ai, apiKey: e.target.value })} placeholder="仅保存在当前设备" /></label>
       <label className="mt-3 block text-sm font-bold">模型名称<input className={fieldClass} value={ai.model} onChange={e => setAi({ ...ai, model: e.target.value })} /></label>
       <div className="mt-3 grid grid-cols-2 gap-2">
@@ -364,28 +364,73 @@ function CheckinPanel({ data, loading, submitLabel = '保存并让 AI 生成计�
   </div>
 }
 
-function FoodModal({ ai, initialFood, onSave, onClose }: { ai: AISettings; initialFood: FoodLog | null; onSave: (food: FoodLog) => void; onClose: () => void }) {
+function resizeFoodImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('图片读取失败'))
+    reader.onload = () => {
+      const img = new window.Image()
+      img.onerror = () => reject(new Error('图片加载失败'))
+      img.onload = () => {
+        const maxSize = 1280
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(img.width * scale))
+        canvas.height = Math.max(1, Math.round(img.height * scale))
+        canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height)
+        resolve(canvas.toDataURL('image/jpeg', 0.82))
+      }
+      img.src = String(reader.result)
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
+function PhotoFoodModal({ ai, initialFood, onSave, onClose }: { ai: AISettings; initialFood: FoodLog | null; onSave: (food: FoodLog) => void; onClose: () => void }) {
   const [food, setFood] = useState({ name: initialFood?.name || '', meal: initialFood?.meal || '午餐', amount: initialFood?.amount || '1 份', calories: initialFood ? String(initialFood.calories) : '', protein: initialFood ? String(initialFood.protein) : '', carbs: initialFood ? String(initialFood.carbs) : '', fat: initialFood ? String(initialFood.fat) : '', ateOut: initialFood?.ateOut || false, estimated: initialFood?.estimated || false, sourceNote: initialFood?.sourceNote || '' })
   const [finding, setFinding] = useState(false)
+  const [photoFinding, setPhotoFinding] = useState(false)
+  const [photoPreview, setPhotoPreview] = useState('')
   const [status, setStatus] = useState('')
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const isBusy = finding || photoFinding
+  const applyFoodResult = (result: Omit<FoodLog, 'id'>) => {
+    setFood(current => ({ ...current, name: result.name, meal: result.meal, amount: result.amount, calories: String(result.calories), protein: String(result.protein), carbs: String(result.carbs), fat: String(result.fat), ateOut: result.ateOut, estimated: true, sourceNote: result.sourceNote || '' }))
+    setStatus(result.sourceNote || 'AI 已完成估算，请确认份量和营养数值后保存')
+  }
   const findWithAI = async () => {
     if (!food.name.trim()) { setStatus('请先输入餐品名称和份量'); return }
     setFinding(true); setStatus('AI 正在估算营养...')
     try {
-      const result = await estimateFoodNutrition(`${food.name}，${food.amount}`, food.meal, ai)
-      setFood({ ...food, name: result.name, meal: result.meal, amount: result.amount, calories: String(result.calories), protein: String(result.protein), carbs: String(result.carbs), fat: String(result.fat), ateOut: result.ateOut, estimated: true, sourceNote: result.sourceNote || '' })
-      setStatus(result.sourceNote || '已按常见份量完成估算，请确认后保存')
+      applyFoodResult(await estimateFoodNutrition(`${food.name}，${food.amount}`, food.meal, ai))
     } catch (error) { setStatus(error instanceof Error ? error.message : 'AI 查找失败') } finally { setFinding(false) }
+  }
+  const scanPhoto = async (file?: File) => {
+    if (!file) return
+    if (!file.type.startsWith('image/')) { setStatus('请选择图片文件'); return }
+    setPhotoFinding(true); setStatus('正在压缩图片并交给 AI 识别...')
+    try {
+      const image = await resizeFoodImage(file)
+      setPhotoPreview(image)
+      const note = [food.name, food.amount].filter(Boolean).join('，')
+      applyFoodResult(await estimateFoodFromImage(image, food.meal, note, ai))
+    } catch (error) { setStatus(error instanceof Error ? error.message : '照片识别失败') } finally {
+      setPhotoFinding(false)
+      if (imageInputRef.current) imageInputRef.current.value = ''
+    }
   }
   const numeric = (value: string) => value.trim() === '' ? 0 : Math.max(0, Number(value) || 0)
   return <Modal title={initialFood ? '编辑饮食记录' : '添加食物'} onClose={onClose}><div className="space-y-4">
-    <label className="block text-sm font-bold">食物或餐品名称<div className="mt-1 flex gap-2"><input autoFocus className={`${fieldClass} !mt-0 min-w-0 flex-1`} value={food.name} onChange={e => setFood({ ...food, name: e.target.value })} placeholder="例如：米村拌饭烤牛肉拌饭" /><button disabled={finding || !food.name.trim()} onClick={findWithAI} className="flex min-h-12 shrink-0 items-center gap-2 rounded-lg bg-cobalt px-3 text-xs font-bold text-white disabled:opacity-40">{finding ? <RefreshCw size={16} className="animate-spin" /> : <Search size={16} />} AI 查找</button></div></label>
     <div><div className="mb-2 text-sm font-bold">餐次</div><Segmented options={['早餐','午餐','晚餐','加餐']} value={food.meal} onChange={meal => setFood({ ...food, meal })} /></div>
-    <label className="block text-sm font-bold">份量<input className={fieldClass} value={food.amount} onChange={e => setFood({ ...food, amount: e.target.value })} placeholder="例如：1 份，约 450g" /></label>
+    <input ref={imageInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => scanPhoto(event.target.files?.[0])} />
+    <button disabled={isBusy} onClick={() => imageInputRef.current?.click()} className="flex min-h-14 w-full items-center gap-3 rounded-lg bg-ink px-4 text-left text-white disabled:opacity-45">{photoFinding ? <RefreshCw size={20} className="animate-spin" /> : <Camera size={20} />}<span className="min-w-0 flex-1"><strong className="block text-sm">拍照识别这餐</strong><small className="text-white/60">适合自制混合餐，识别后仍可手动修正</small></span></button>
+    {photoPreview && <div className="overflow-hidden rounded-lg bg-white"><img src={photoPreview} alt="餐食预览" className="max-h-48 w-full object-cover" /></div>}
+    <label className="block text-sm font-bold">食物或餐品名称<div className="mt-1 flex gap-2"><input autoFocus className={`${fieldClass} !mt-0 min-w-0 flex-1`} value={food.name} onChange={e => setFood({ ...food, name: e.target.value })} placeholder="例如：米饭、鸡蛋、青菜、牛肉" /><button disabled={isBusy || !food.name.trim()} onClick={findWithAI} className="flex min-h-12 shrink-0 items-center gap-2 rounded-lg bg-cobalt px-3 text-xs font-bold text-white disabled:opacity-40">{finding ? <RefreshCw size={16} className="animate-spin" /> : <Search size={16} />} AI 查找</button></div></label>
+    <label className="block text-sm font-bold">份量<input className={fieldClass} value={food.amount} onChange={e => setFood({ ...food, amount: e.target.value })} placeholder="例如：1 碗，约 450g" /></label>
     <div className="grid grid-cols-2 gap-3">{([['calories','热量 kcal'],['protein','蛋白质 g'],['carbs','碳水 g'],['fat','脂肪 g']] as const).map(([key, label]) => <label key={key} className="text-sm font-bold">{label}<input inputMode="decimal" className={fieldClass} value={food[key]} onFocus={event => event.currentTarget.select()} onChange={event => setFood({ ...food, [key]: event.target.value.replace(/[^0-9.]/g, '') })} placeholder="0" /></label>)}</div>
     {status && <p className={`rounded-lg p-3 text-xs leading-5 ${food.estimated ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-800'}`}>{status}</p>}
     <label className="flex items-center justify-between rounded-lg bg-white p-4 text-sm font-bold">外食<input type="checkbox" checked={food.ateOut} onChange={e => setFood({ ...food, ateOut: e.target.checked })} /></label>
-    <button disabled={!food.name} onClick={() => onSave({ id: initialFood?.id || crypto.randomUUID(), loggedDate: initialFood?.loggedDate || localDateString(), name: food.name, meal: food.meal, amount: food.amount, calories: numeric(food.calories), protein: numeric(food.protein), carbs: numeric(food.carbs), fat: numeric(food.fat), ateOut: food.ateOut, estimated: food.estimated, sourceNote: food.sourceNote })} className={`${primaryButton} w-full`}>保存记录</button>
+    <button disabled={!food.name || isBusy} onClick={() => onSave({ id: initialFood?.id || crypto.randomUUID(), loggedDate: initialFood?.loggedDate || localDateString(), name: food.name, meal: food.meal, amount: food.amount, calories: numeric(food.calories), protein: numeric(food.protein), carbs: numeric(food.carbs), fat: numeric(food.fat), ateOut: food.ateOut, estimated: food.estimated, sourceNote: food.sourceNote })} className={`${primaryButton} flex w-full items-center justify-center gap-2`}>{photoFinding && <ImageIcon size={17} />}保存记录</button>
   </div></Modal>
 }
 

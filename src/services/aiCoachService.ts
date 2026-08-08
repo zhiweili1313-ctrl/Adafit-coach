@@ -3,7 +3,7 @@ import { generateRulePlan } from './ruleEngine'
 import { supabase } from './supabase'
 import { localDateString, localWeekday } from './dateUtils'
 
-export type AISettings = { provider: 'None' | 'DeepSeek' | 'OpenAI'; apiKey: string; model: string }
+export type AISettings = { provider: 'None' | 'DeepSeek' | 'OpenAI' | 'Qwen'; apiKey: string; model: string }
 
 export type CoachResult = {
   reply: string
@@ -23,25 +23,30 @@ const systemPrompt = `你是一个谨慎、专业、个性化的 AI 健身教练
 const serverAIEnabled = import.meta.env.VITE_SERVER_AI_ENABLED === 'true'
 const hasAI = (settings?: AISettings) => serverAIEnabled || Boolean(settings?.apiKey && settings.provider !== 'None')
 
-async function callAI(settings: AISettings | undefined, prompt: string) {
+async function callAI(settings: AISettings | undefined, prompt: string, image?: string) {
   if (!hasAI(settings)) throw new Error('AI 未配置')
   if (serverAIEnabled) {
     const session = supabase ? (await supabase.auth.getSession()).data.session : null
-    const response = await fetch('/api/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ prompt }) })
+    const response = await fetch('/api/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ prompt, image }) })
     if (!response.ok) throw new Error(`AI 服务请求失败 ${response.status}：${(await response.text()).slice(0, 160)}`)
     return response.json()
   }
   const localSettings = settings!
   const endpoint = localSettings.provider === 'DeepSeek'
     ? 'https://api.deepseek.com/chat/completions'
+    : localSettings.provider === 'Qwen'
+      ? 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'
     : 'https://api.openai.com/v1/chat/completions'
+  const userContent = image
+    ? [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: image } }]
+    : prompt
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localSettings.apiKey}` },
     body: JSON.stringify({
       model: localSettings.model,
-      response_format: { type: 'json_object' },
-      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: prompt }],
+      ...(image ? {} : { response_format: { type: 'json_object' } }),
+      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userContent }],
       temperature: 0.3,
       max_tokens: 900
     })
@@ -179,6 +184,12 @@ export async function estimateFoodNutrition(description: string, meal: string, s
   const normalized = normalizeFood(result, description)
   localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), value: normalized }))
   return normalized
+}
+
+export async function estimateFoodFromImage(image: string, meal: string, note: string, settings?: AISettings): Promise<Omit<FoodLog, 'id'>> {
+  if (!hasAI(settings)) throw new Error('AI service is not configured')
+  const result = await callAI(settings, `识别这张餐食照片，并估算整份餐食的营养。餐次：${meal}。用户补充：${note || '无'}。如果画面不清楚、被遮挡、或无法确定食材，请在 sourceNote 中说明低置信度，并给出保守估算。只输出一个对象，字段必须是 name, meal, amount, calories, protein, carbs, fat, ateOut, sourceNote。数值表示整份餐食。`, image)
+  return normalizeFood(result, note || '照片识别餐食')
 }
 
 export async function generatePersonalizedNutritionPlan(profile: Profile, checkin: Checkin, plan: DailyPlan, currentFoods: FoodLog[], settings?: AISettings): Promise<NutritionPlan> {

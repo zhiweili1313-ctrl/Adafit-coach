@@ -1,5 +1,20 @@
 # Adaptive Fit Coach
 
+## 拍照识别饮食 API 部署
+
+饮食弹窗支持拍照或上传图片识别餐食。图片会先在浏览器压缩，再通过 `/api/ai` 服务端函数发送给视觉模型，识别结果会自动填入名称、份量、热量、蛋白质、碳水和脂肪，但需要用户确认后才会保存。
+
+推荐线上使用千问视觉模型。在 Vercel Project Settings > Environment Variables 中设置：
+
+```env
+VITE_SERVER_AI_ENABLED=true
+AI_PROVIDER=Qwen
+AI_MODEL=qwen-vl-plus
+AI_API_KEY=你的 DashScope API Key
+```
+
+如果你的阿里云百炼账号已开通更新的视觉模型，也可以把 `AI_MODEL` 改为账号可用的 `qwen3-vl-plus` 等视觉模型。修改环境变量后需要在 Vercel 手动 Redeploy 一次。
+
 移动优先的自适应 AI 私人健身教练 MVP。未配置 Supabase 或 AI Key 时，应用使用本地缓存和规则引擎，核心流程仍可体验。
 
 ## 本地运行
