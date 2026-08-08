@@ -117,8 +117,9 @@ export async function loadLatestCheckin(userId: string): Promise<AppData['checki
   if (!supabase) return null
   const { data, error } = await supabase
     .from('daily_checkins')
-    .select('data')
+    .select('log_date, data')
     .eq('user_id', userId)
+    .eq('log_date', localDateString())
     .order('log_date', { ascending: false })
     .limit(1)
     .maybeSingle()

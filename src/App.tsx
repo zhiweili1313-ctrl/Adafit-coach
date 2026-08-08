@@ -59,6 +59,54 @@ function dailyHistoryEntry(data: AppData, date: string): DailyHistoryEntry {
   }
 }
 
+function rollDataToToday(data: AppData, today = localDateString()): AppData {
+  if (data.todayDate === today) return { ...data, dailyHistory: data.dailyHistory || [] }
+  if (!data.onboarded) return { ...data, todayDate: today, dailyHistory: data.dailyHistory || [] }
+
+  const previousDate = data.todayDate || today
+  const currentHistory = data.dailyHistory || []
+  const hasDailyWork = data.completedExercises.length > 0 || data.completedCardio || data.foods.some(food => (food.loggedDate || previousDate) === previousDate) || data.checkin.sleepHours > 0 || data.checkin.waterMl > 0
+  const history = hasDailyWork
+    ? [dailyHistoryEntry(data, previousDate), ...currentHistory.filter(day => day.date !== previousDate)].slice(0, 370)
+    : currentHistory
+
+  return {
+    ...data,
+    todayDate: today,
+    lastDailyPromptDate: '',
+    checkin: emptyCheckin(data.profile.sessionDuration),
+    completedExercises: [],
+    completedCardio: false,
+    dailyHistory: history
+  }
+}
+
+function mergeCloudData(current: AppData, merged: Partial<AppData>) {
+  return rollDataToToday({
+    ...current,
+    ...merged,
+    checkin: { ...current.checkin, ...merged.checkin },
+    plan: { ...current.plan, ...merged.plan, cardio: { ...current.plan.cardio, ...merged.plan?.cardio } },
+    dailyHistory: merged.dailyHistory || current.dailyHistory || []
+  })
+}
+
+function syncTodaySchedule(schedule: AppData['weeklySchedule'], plan: AppData['plan'], today = localDateString()) {
+  const todayEntry = {
+    date: today,
+    weekday: localWeekday(new Date()),
+    trainingType: plan.trainingType,
+    focus: plan.focus,
+    duration: plan.duration,
+    cardioMinutes: plan.cardio.enabled ? plan.cardio.duration : 0,
+    status: plan.trainingType === 'Rest' ? 'rest' as const : 'today' as const
+  }
+
+  return schedule.length
+    ? [todayEntry, ...schedule.filter(day => day.date !== today).slice(0, 6)]
+    : [todayEntry]
+}
+
 export default function App() {
   const publicUserMode = import.meta.env.VITE_PUBLIC_USER_MODE === 'true'
   const [localUsername, setLocalUsername] = useState(() => getActiveUsername())
@@ -82,28 +130,7 @@ export default function App() {
   const importRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    const today = localDateString()
-    setData(current => {
-      if (current.todayDate === today) return current
-      if (!current.onboarded) return { ...current, todayDate: today }
-
-      const previousDate = current.todayDate || today
-      const hasDailyWork = current.completedExercises.length > 0 || current.completedCardio || current.foods.some(food => (food.loggedDate || previousDate) === previousDate) || current.checkin.sleepHours > 0 || current.checkin.waterMl > 0
-      const currentHistory = current.dailyHistory || []
-      const history = hasDailyWork
-        ? [dailyHistoryEntry(current, previousDate), ...currentHistory.filter(day => day.date !== previousDate)].slice(0, 370)
-        : currentHistory
-
-      return {
-        ...current,
-        todayDate: today,
-        lastDailyPromptDate: '',
-        checkin: emptyCheckin(current.profile.sessionDuration),
-        completedExercises: [],
-        completedCardio: false,
-        dailyHistory: history
-      }
-    })
+    setData(current => rollDataToToday(current))
   }, [])
 
   useEffect(() => saveData(data, localUsername), [data, localUsername])
@@ -114,7 +141,7 @@ export default function App() {
       if (!user) { cloudReady.current = true; setAuthReady(true); return }
       setCloudUser({ id: user.id, email: user.email })
       const merged = await loadAllCloudData(user.id)
-      if (merged) setData(current => ({ ...current, ...merged, checkin: { ...current.checkin, ...merged.checkin }, plan: { ...current.plan, ...merged.plan, cardio: { ...current.plan.cardio, ...merged.plan?.cardio } } }))
+      if (merged) setData(current => mergeCloudData(current, merged))
       cloudReady.current = true
       setAuthReady(true)
       setSyncStatus('云端已同步')
@@ -123,7 +150,7 @@ export default function App() {
       const user = session?.user
       if (user && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
         loadAllCloudData(user.id).then(merged => {
-          if (merged) setData(current => ({ ...current, ...merged, checkin: { ...current.checkin, ...merged.checkin }, plan: { ...current.plan, ...merged.plan, cardio: { ...current.plan.cardio, ...merged.plan?.cardio } } }))
+          if (merged) setData(current => mergeCloudData(current, merged))
         }).catch(() => {})
         setCloudUser({ id: user.id, email: user.email })
       } else if (!user) {
@@ -168,15 +195,13 @@ export default function App() {
     if (cloudUser) saveDailyCheckin(cloudUser.id, checkin, todayStr).catch(() => {})
     try {
       const plan = await generateDailyPlan(data.profile, { foods: data.foods, weights: data.weightHistory, previousPlan: data.plan }, checkin, '根据我刚更新的今日状态重新生成今天的训练和有氧计划', ai)
-      const weeklySchedule = await generateSevenDaySchedule(data.profile, checkin, { foods: data.foods, weights: data.weightHistory }, ai)
+      const weeklySchedule = syncTodaySchedule(await generateSevenDaySchedule(data.profile, checkin, { foods: data.foods, weights: data.weightHistory }, ai), plan, todayStr)
       update({ checkin, plan, weeklySchedule, completedExercises: [], completedCardio: false, todayDate: todayStr, lastDailyPromptDate: todayStr, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: '今日状态更新', change: `${plan.trainingType} / ${plan.intensity} / 有氧${plan.cardio.duration}分钟` }] })
       setModal(null)
     } catch (error) {
-      if (checkin.pain.trim()) {
-        const safetyPlan = generateRulePlan(data.profile, checkin)
-        update({ checkin, plan: safetyPlan, completedExercises: [], completedCardio: false })
-      } else update({ checkin, todayDate: todayStr, lastDailyPromptDate: todayStr })
-      setCoachReply(`AI 暂时不可用，今日状态已保存，但训练计划未自动改动：${error instanceof Error ? error.message : '未知错误'}`)
+      const fallbackPlan = generateRulePlan(data.profile, checkin)
+      update({ checkin, plan: fallbackPlan, weeklySchedule: syncTodaySchedule(data.weeklySchedule, fallbackPlan, todayStr), completedExercises: [], completedCardio: false, todayDate: todayStr, lastDailyPromptDate: todayStr, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: '今日状态更新（规则兜底）', change: `${fallbackPlan.trainingType} / ${fallbackPlan.intensity} / ${fallbackPlan.duration}分钟` }] })
+      setCoachReply(`AI 暂时不可用，已先按今日状态生成保底计划：${error instanceof Error ? error.message : '未知错误'}`)
       setModal(null)
     } finally { setLoading(false) }
   }

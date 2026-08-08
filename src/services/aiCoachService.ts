@@ -125,6 +125,29 @@ function normalizePlan(value: unknown, fallback: DailyPlan): DailyPlan {
   }
 }
 
+function alignPlanWithCheckin(plan: DailyPlan, checkin: Checkin): DailyPlan {
+  const availableMinutes = Math.max(0, Number(checkin.availableMinutes) || 0)
+  const forcedRest = availableMinutes === 0 || checkin.motivation === '不想练' || Boolean(checkin.pain.trim())
+  const duration = forcedRest ? 0 : Math.min(plan.duration, availableMinutes)
+  const cardioDuration = Math.min(plan.cardio.duration, Math.max(0, availableMinutes - duration))
+
+  return {
+    ...plan,
+    trainingType: forcedRest ? (checkin.pain.trim() ? 'Recovery' : 'Rest') : plan.trainingType,
+    duration,
+    exercises: duration === 0 ? [] : plan.exercises,
+    minimumTask: availableMinutes <= 20
+      ? `今天只有 ${availableMinutes} 分钟，优先完成保底训练、饮水和蛋白质。`
+      : plan.minimumTask,
+    reason: `${plan.reason} 今日自评：可训练 ${availableMinutes} 分钟，疲劳 ${checkin.fatigue}/5，训练意愿「${checkin.motivation}」。`,
+    cardio: {
+      ...plan.cardio,
+      enabled: plan.cardio.enabled && cardioDuration > 0,
+      duration: cardioDuration
+    }
+  }
+}
+
 export async function testAIConnection(settings: AISettings) {
   const result = await callAI(settings, '只输出 JSON：{"ok":true,"message":"连接成功"}')
   return {
@@ -140,9 +163,9 @@ export async function generateInitialPlan(profile: Profile, settings?: AISetting
 
 export async function generateDailyPlan(profile: Profile, recentData: unknown, todayCheckin: Checkin, userMessage: string, settings?: AISettings): Promise<DailyPlan> {
   const fallback = generateRulePlan(profile, { ...todayCheckin, note: `${todayCheckin.note} ${userMessage}` })
-  if (!hasAI(settings)) throw new Error('训练计划需要 AI，请先配置服务端 AI 或开发者 API Key')
-  const result = await callAI(settings, `生成今日训练、营养和饮水计划。必须输出这些字段：trainingType、focus、coachMessage、intensity、duration、reason、exercises、calorieTarget、proteinTarget、waterTarget、volumeChange、minimumTask、warnings、cardio。cardio 格式为 {enabled,type,duration,intensity,target}。waterTarget 必须根据体重、训练时长、饮酒、外食和出汗需求给出安全的毫升目标。围绕目标身材安排，不要只关注体重。档案：${JSON.stringify(compactProfile(profile))}；近期摘要：${compactContext(recentData)}；今日：${JSON.stringify(compactCheckin(todayCheckin))}；用户消息：${userMessage}`)
-  return normalizePlan(result, fallback)
+  if (!hasAI(settings)) return alignPlanWithCheckin(fallback, todayCheckin)
+  const result = await callAI(settings, `生成今日训练、营养和饮水计划。必须输出这些字段：trainingType、focus、coachMessage、intensity、duration、reason、exercises、calorieTarget、proteinTarget、waterTarget、volumeChange、minimumTask、warnings、cardio。cardio 格式为 {enabled,type,duration,intensity,target}。训练总时长 duration 必须小于或等于今日可训练时间 ${todayCheckin.availableMinutes} 分钟；如果今日可训练时间为 20 分钟，只能生成 20 分钟以内的保底训练；如果为 0 分钟或用户不想练，必须生成 Rest 或 Recovery。waterTarget 必须根据体重、训练时长、饮酒、外食和出汗需求给出安全的毫升目标。围绕目标身材安排，不要只关注体重。档案：${JSON.stringify(compactProfile(profile))}；近期摘要：${compactContext(recentData)}；今日：${JSON.stringify(compactCheckin(todayCheckin))}；用户消息：${userMessage}`)
+  return alignPlanWithCheckin(normalizePlan(result, fallback), todayCheckin)
 }
 
 export async function estimateFoodNutrition(description: string, meal: string, settings?: AISettings): Promise<Omit<FoodLog, 'id'>> {
