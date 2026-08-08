@@ -17,6 +17,64 @@ async function readJsonBody(request) {
   }
 }
 
+function extractAIContent(parsedAi) {
+  const message = parsedAi?.choices?.[0]?.message
+  const content = message?.content
+
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) {
+    return content
+      .map(part => typeof part === 'string' ? part : part?.text || part?.content || '')
+      .join('')
+  }
+  if (typeof parsedAi?.choices?.[0]?.text === 'string') return parsedAi.choices[0].text
+  if (typeof parsedAi?.output_text === 'string') return parsedAi.output_text
+  if (message?.refusal) return String(message.refusal)
+  return ''
+}
+
+function cleanJsonText(content) {
+  const cleaned = content
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '')
+    .trim()
+  if (cleaned.startsWith('{') && cleaned.endsWith('}')) return cleaned
+  const start = cleaned.indexOf('{')
+  const end = cleaned.lastIndexOf('}')
+  return start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned
+}
+
+async function requestChatCompletion({ endpoint, aiKey, model, messages, responseFormat = true }) {
+  const aiResponse = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${aiKey}`
+    },
+    body: JSON.stringify({
+      model,
+      ...(responseFormat ? { response_format: { type: 'json_object' } } : {}),
+      messages,
+      temperature: 0.2,
+      max_tokens: 3000
+    })
+  })
+
+  const aiText = await aiResponse.text()
+  if (!aiResponse.ok) {
+    console.error('AI API error:', aiResponse.status, aiText)
+    return { ok: false, status: aiResponse.status, text: aiText }
+  }
+
+  try {
+    const parsedAi = JSON.parse(aiText)
+    return { ok: true, parsedAi, content: extractAIContent(parsedAi) }
+  } catch {
+    console.error('AI response is not JSON:', aiText)
+    return { ok: false, status: 502, text: 'AI provider returned invalid response' }
+  }
+}
+
 export default async function handler(request, response) {
   try {
     if (request.method !== 'POST') {
@@ -65,50 +123,34 @@ export default async function handler(request, response) {
     const model =
       process.env.AI_MODEL || (provider === 'openai' ? 'gpt-4.1-mini' : 'deepseek-chat')
 
-    const aiResponse = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${aiKey}`
-      },
-      body: JSON.stringify({
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: prompt }
+    ]
+
+    const firstAttempt = await requestChatCompletion({ endpoint, aiKey, model, messages })
+    if (!firstAttempt.ok) return response.status(firstAttempt.status).send(firstAttempt.text.slice(0, 1000))
+
+    let cleaned = cleanJsonText(firstAttempt.content || '')
+    if (!cleaned) {
+      console.error('Empty AI content, retrying without JSON mode:', firstAttempt.parsedAi)
+      const retryAttempt = await requestChatCompletion({
+        endpoint,
+        aiKey,
         model,
-        response_format: { type: 'json_object' },
+        responseFormat: false,
         messages: [
-          { role: 'system', content: systemPrompt },
+          { role: 'system', content: `${systemPrompt} 必须直接返回一个 JSON 对象，不要解释。` },
           { role: 'user', content: prompt }
-        ],
-        temperature: 0.3,
-        max_tokens: 1800
+        ]
       })
-    })
-
-    const aiText = await aiResponse.text()
-
-    if (!aiResponse.ok) {
-      console.error('AI API error:', aiResponse.status, aiText)
-      return response.status(aiResponse.status).send(aiText.slice(0, 1000))
+      if (!retryAttempt.ok) return response.status(retryAttempt.status).send(retryAttempt.text.slice(0, 1000))
+      cleaned = cleanJsonText(retryAttempt.content || '')
     }
 
-    let parsedAi
-    try {
-      parsedAi = JSON.parse(aiText)
-    } catch {
-      console.error('AI response is not JSON:', aiText)
-      return response.status(502).send('AI provider returned invalid response')
+    if (!cleaned) {
+      return response.status(502).send('Empty AI response after retry')
     }
-
-    const content = parsedAi?.choices?.[0]?.message?.content
-
-    if (typeof content !== 'string' || !content.trim()) {
-      console.error('Empty AI content:', parsedAi)
-      return response.status(502).send('Empty AI response')
-    }
-
-    const cleaned = content
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/, '')
-      .trim()
 
     try {
       return response.status(200).json(JSON.parse(cleaned))
