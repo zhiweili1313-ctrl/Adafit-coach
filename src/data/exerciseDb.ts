@@ -1,5 +1,6 @@
 import type { Exercise } from '../types'
 import { getLang, t, tv, type Lang } from '../i18n'
+import { exercises as builtInExercises } from './exercises'
 
 /** Compact record from exerciseDb.json (see exerciseDb.NOTICE.md). */
 export interface DbExercise {
@@ -39,15 +40,29 @@ export const photoCredit = 'free-exercise-db (public domain)'
 /** free-exercise-db photos for the app's built-in exercises (matched by movement). */
 const curatedPhotos: Record<string, [string, string]> = {"bench": ["Barbell_Bench_Press_-_Medium_Grip/0.jpg", "Barbell_Bench_Press_-_Medium_Grip/1.jpg"], "pulldown": ["Wide-Grip_Lat_Pulldown/0.jpg", "Wide-Grip_Lat_Pulldown/1.jpg"], "row": ["Seated_Cable_Rows/0.jpg", "Seated_Cable_Rows/1.jpg"], "squat": ["Barbell_Full_Squat/0.jpg", "Barbell_Full_Squat/1.jpg"], "rdl": ["Romanian_Deadlift/0.jpg", "Romanian_Deadlift/1.jpg"], "shoulder": ["Seated_Dumbbell_Press/0.jpg", "Seated_Dumbbell_Press/1.jpg"], "curl": ["Dumbbell_Bicep_Curl/0.jpg", "Dumbbell_Bicep_Curl/1.jpg"], "pushdown": ["Triceps_Pushdown/0.jpg", "Triceps_Pushdown/1.jpg"], "pushup": ["Pushups/0.jpg", "Pushups/1.jpg"], "pullup": ["Pullups/0.jpg", "Pullups/1.jpg"], "body-squat": ["Bodyweight_Squat/0.jpg", "Bodyweight_Squat/1.jpg"], "lunge": ["Bodyweight_Walking_Lunge/0.jpg", "Bodyweight_Walking_Lunge/1.jpg"], "plank": ["Plank/0.jpg", "Plank/1.jpg"], "mountain-climber": ["Mountain_Climbers/0.jpg", "Mountain_Climbers/1.jpg"], "treadmill": ["Walking_Treadmill/0.jpg", "Walking_Treadmill/1.jpg"], "bike": ["Bicycling_Stationary/0.jpg", "Bicycling_Stationary/1.jpg"], "elliptical": ["Elliptical_Trainer/0.jpg", "Elliptical_Trainer/1.jpg"], "rowing-cardio": ["Rowing_Stationary/0.jpg", "Rowing_Stationary/1.jpg"], "jump-rope": ["Rope_Jumping/0.jpg", "Rope_Jumping/1.jpg"], "stair-climber": ["Stairmaster/0.jpg", "Stairmaster/1.jpg"]}
 
+/** Photos by exercise name (Chinese and English), filled once the library has loaded. */
+const photosByName = new Map<string, [string, string]>()
+const nameKey = (name: string) => name.trim().toLowerCase().replace(/[（(].*?[）)]/g, '').replace(/\s+/g, ' ').trim()
+function indexPhotos(items: DbExercise[]) {
+  for (const item of items) if (item.p) photosByName.set(nameKey(item.n), item.p)
+}
+/** Built-in exercise ids by name, so plans whose exercises carry other ids (AI plans, swaps) still match. */
+const curatedIdByName = new Map(builtInExercises.flatMap(exercise => [[nameKey(exercise.name), exercise.id], [nameKey(t(exercise.name)), exercise.id]] as [string, string][]))
+
 export interface ExerciseVisual { image?: string; gif?: string; frames?: string[] }
 
 /** Picture(s) for any exercise: licensed GIF if configured, else public-domain start/end photos. */
-export function mediaFor(exercise: { id: string; image?: string; gif?: string; photos?: string[] }): ExerciseVisual {
+export function mediaFor(exercise: { id: string; name?: string; image?: string; gif?: string; photos?: string[] }): ExerciseVisual {
   if (exercise.image || exercise.gif) return { image: exercise.image, gif: exercise.gif }
-  const baseId = /-alt-\d+$/.test(exercise.id) ? '' : exercise.id
+  const ownId = /-alt-\d+$/.test(exercise.id) ? '' : exercise.id
+  const byName = 'name' in exercise && typeof exercise.name === 'string' ? nameKey(exercise.name) : ''
+  const baseId = (ownId && (curatedPhotos[ownId] || curatedMedia[ownId]) ? ownId : '') || (byName ? curatedIdByName.get(byName) || '' : '')
   const files = mediaBase && baseId ? curatedMedia[baseId] : undefined
   if (files) return { image: `${mediaBase}/images/${files[0]}`, gif: `${mediaBase}/videos/${files[1]}` }
-  const photos = exercise.photos?.length ? exercise.photos : baseId && curatedPhotos[baseId] ? curatedPhotos[baseId].map(path => `${photoBase}/${path}`) : undefined
+  const libraryPhotos = !baseId && byName ? photosByName.get(byName) : undefined
+  const photos = exercise.photos?.length ? exercise.photos
+    : baseId && curatedPhotos[baseId] ? curatedPhotos[baseId].map(path => `${photoBase}/${path}`)
+    : libraryPhotos ? libraryPhotos.map(path => `${photoBase}/${path}`) : undefined
   return photos ? { image: photos[0], frames: photos } : {}
 }
 
@@ -73,9 +88,12 @@ const cache: Partial<Record<Lang, Promise<DbExercise[]>>> = {}
 export function loadExerciseDb(lang: Lang = getLang()) {
   cache[lang] ||= import('./exerciseDb.json').then(async module => {
     const items = module.default as DbExercise[]
+    indexPhotos(items)
     if (lang !== 'en') return items
     const english = (await import('./exerciseDb.en.json')).default as unknown as Record<string, [string, string[]]>
-    return items.map(item => english[item.i] ? { ...item, n: english[item.i][0], st: english[item.i][1].length ? english[item.i][1] : item.st } : item)
+    const translated = items.map(item => english[item.i] ? { ...item, n: english[item.i][0], st: english[item.i][1].length ? english[item.i][1] : item.st } : item)
+    indexPhotos(translated)
+    return translated
   })
   return cache[lang]!
 }

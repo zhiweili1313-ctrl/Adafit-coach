@@ -5,7 +5,7 @@ Usage: python3 scripts/exercise-db/build.py path/to/exercises.json
 Only names, categories, muscles, equipment and Chinese instruction steps are used.
 The dataset's images/GIFs are (c) Gym visual and are NOT included.
 """
-import json, os, sys
+import json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -31,6 +31,13 @@ MUSCLE = {'abs': '腹肌', 'pectorals': '胸大肌', 'biceps': '肱二头肌', '
           'sternocleidomastoid': '胸锁乳突肌', 'hands': '手部', 'groin': '腹股沟', 'grip muscles': '握力', 'lower abs': '下腹',
           'inner thighs': '大腿内侧', 'shins': '胫骨前肌'}
 
+# Same movement filmed from another angle or as a near-identical variant in the source data.
+VARIANT = re.compile(r'\s*(v\d|（[^）]*视角）|（变式）)$')
+
+def built_in_names():
+    src = open(os.path.join(ROOT, 'src', 'data', 'exercises.ts'), encoding='utf-8').read()
+    return set(re.findall(r"name: '([^']+)'", src))
+
 def main(src):
     data = json.load(open(src, encoding='utf-8'))
     names = {}
@@ -39,12 +46,21 @@ def main(src):
         if line:
             en, zh = line.split('\t')
             names[en] = zh
+    builtin = built_in_names()
+    all_zh = {names[x['name']] for x in data}
     out, seen = [], set()
     for x in data:
         zh = names[x['name']]
         key = (zh, x['equipment'])
         if key in seen:  # drop exact duplicates (same name + equipment)
             continue
+        if zh in builtin:  # already in the app's built-in list (with suggested weights)
+            continue
+        base = VARIANT.sub('', zh)
+        if base != zh and base in all_zh:  # extra angle / v2 of a movement we keep
+            continue
+        if base != zh and re.search(r'v\d$', zh):  # lone "v2": show the plain name
+            zh = base
         seen.add(key)
         secondary = []
         for m in x.get('secondary_muscles', []):
@@ -62,6 +78,7 @@ def main(src):
     english = {}
     for x in data:
         name = ' '.join(w if w.isupper() else w[:1].upper() + w[1:] for w in x['name'].replace('в°', '°').split(' '))
+        name = re.sub(r'\s*V\. ?\d+$', '', name).replace(' - (band Under Both Legs)', '')
         english[x['id']] = [name, [s.strip() for s in x['instruction_steps'].get('en', []) if s.strip()]]
     kept = {o['i'] for o in out}
     english = {k: v for k, v in english.items() if k in kept}

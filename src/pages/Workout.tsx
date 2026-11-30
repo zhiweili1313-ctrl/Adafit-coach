@@ -1,11 +1,11 @@
 import { t, tv } from '../i18n'
-import { Activity, ArrowUp, Bot, Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, CircleAlert, Dumbbell, Info, Lightbulb, Plus, RefreshCw, Repeat2, TrendingDown, X } from 'lucide-react'
-import { useState } from 'react'
+import { Activity, ArrowUp, Bot, Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Dumbbell, Info, Lightbulb, Plus, RefreshCw, Repeat2, TrendingDown, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { AppData, Exercise, ExerciseLog, SetLog } from '../types'
 import { Modal, primaryButton } from '../components/ui'
 import ExerciseThumb from '../components/ExerciseThumb'
-import { mediaFor } from '../data/exerciseDb'
+import { loadExerciseDb, mediaFor } from '../data/exerciseDb'
 
 const emptyLog: ExerciseLog = { weight: '', reps: '', rpe: '' }
 
@@ -37,6 +37,9 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
   const [chatInput, setChatInput] = useState('')
   const [chat, setChat] = useState<{ role: 'user' | 'coach'; text: string }[]>([{ role: 'coach', text: t('训练中遇到重量、动作感觉或疼痛问题，直接告诉我。') }])
   const [chatLoading, setChatLoading] = useState(false)
+  const [, setLibraryReady] = useState(false)
+  // exercise photos for AI-built plans are found by name, which needs the library index
+  useEffect(() => { loadExerciseDb().then(() => setLibraryReady(true)).catch(() => {}) }, [])
   const done = data.completedExercises.length
   const total = exercises.length
   const cardio = data.plan.cardio
@@ -80,12 +83,11 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
       </div>}
       <button onClick={() => setShowNote(value => !value)} className={`flex w-full items-start gap-2 text-left ${total > 0 ? 'mt-2.5 border-t border-black/[.05] pt-2.5' : ''}`}>
         <Lightbulb size={15} className="mt-0.5 shrink-0 text-ember" />
-        <span className="min-w-0 flex-1 text-xs leading-5 text-black/60"><span className={showNote ? '' : 'line-clamp-1'}>{tv(data.plan.coachMessage)}</span>{showNote && <span className="mt-1 block text-black/40">{t('调整依据：')}{tv(data.plan.reason)}</span>}</span>
+        <span className="min-w-0 flex-1 text-xs leading-5 text-black/60"><span className={showNote ? '' : 'line-clamp-1'}>{tv(data.plan.coachMessage)}</span>{showNote && <span className="mt-1 block text-black/40">{t('调整依据：')}{tv(data.plan.reason)}</span>}{showNote && data.plan.warnings.map(w => <span key={w} className="mt-1 block text-black/40">{tv(w)}</span>)}</span>
         <ChevronDown size={14} className={`mt-0.5 shrink-0 text-black/30 transition ${showNote ? 'rotate-180' : ''}`} />
       </button>
     </section>
 
-    {data.plan.warnings.map(w => <div key={w} className="mb-3 flex gap-2 rounded-[18px] bg-ember-soft px-4 py-2.5 text-xs leading-5 text-[#9a3412]"><CircleAlert size={16} className="mt-0.5 shrink-0" />{tv(w)}</div>)}
 
     {total === 0 ? <div className="rounded-[22px] bg-white px-5 py-8 text-center shadow-soft"><div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-paper"><Dumbbell size={20} /></div><h2 className="mt-3 font-medium">{t('今天安排恢复')}</h2><p className="mt-1 text-sm text-black/50">{t('散步 20 分钟，完成拉伸并保持蛋白质摄入。')}</p></div> : <>
     <div className="mb-2 flex items-center justify-between px-1">
