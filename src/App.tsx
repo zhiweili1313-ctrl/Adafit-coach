@@ -22,7 +22,7 @@ import { squareImage } from './services/image'
 import AccountGate from './components/AccountGate'
 import Schedule from './components/Schedule'
 import ExerciseThumb from './components/ExerciseThumb'
-import { mediaAttribution } from './data/exerciseDb'
+import { mediaAttribution, mediaFor } from './data/exerciseDb'
 
 type ModalName = 'checkin' | 'coach' | 'settings' | 'food' | 'detail' | 'replace' | 'report' | 'calendar' | 'finishWorkout' | 'nutritionPlan' | 'body' | null
 
@@ -344,7 +344,7 @@ export default function App() {
       <button onClick={() => { const targets = calculateTargets(data.profile); const profile = { ...data.profile, calorieTarget: targets.calories, proteinTarget: targets.protein, waterTarget: targets.water }; update({ profile, plan: generateRulePlan(profile, data.checkin) }); alert('目标与计划已重新计算') }} className={`${secondaryButton} mt-4 flex w-full items-center justify-center gap-2`}><RefreshCw size={17} /> {t('重新计算计划')}</button>
     </Modal>}
     {modal === 'detail' && selected && <Modal title={tv(selected.name)} onClose={() => setModal(null)}>
-      <div className="mb-4 overflow-hidden rounded-[24px] bg-white">{selected.gif || selected.image ? <img src={selected.gif || selected.image} alt={selected.name} className="mx-auto aspect-square w-full max-w-[260px] object-contain" /> : <ExerciseThumb name={selected.name} muscle={tv(selected.muscle)} equipment={tv(selected.equipment)} size={120} className="mx-auto my-4" />}{(selected.gif || selected.image) && <p className="pb-2 text-center text-[10px] text-black/35">{mediaAttribution}</p>}</div>
+      <ExerciseMedia exercise={selected} />
       <div className="flex flex-wrap gap-2 text-xs font-medium"><span className="rounded-full bg-ember px-3 py-1.5 text-white">{tv(selected.muscle)}</span><span className="rounded-full bg-white px-3 py-1.5">{tv(selected.equipment)}</span>{selected.risk && <span className="rounded-full bg-white px-3 py-1.5">{t('风险')} {tv(selected.risk)}</span>}{selected.difficulty && <span className="rounded-full bg-white px-3 py-1.5">{tv(selected.difficulty)}</span>}</div>
       {selected.cues && <p className="mt-4 rounded-2xl bg-mist p-4 text-sm leading-6 text-mist-ink">{tv(selected.cues)}</p>}
       <h3 className="mb-3 mt-5 font-medium">{t('动作步骤')}</h3><ol className="space-y-3">{selected.steps.map((step, i) => <li key={i} className="flex gap-3 text-sm leading-6"><span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-ink text-xs text-white">{i + 1}</span>{tv(step)}</li>)}</ol>
@@ -550,4 +550,19 @@ function BodyMetricsModal({ data, onSave, onClose }: { data: AppData; onSave: (w
     {!waistValid && <p className="text-xs text-ember">{t('腰围格式不正确，请输入 30–300 之间的数字')}</p>}
     <button disabled={!(weightValue > 20 && weightValue < 400) || !waistValid} onClick={() => onSave(weightValue, waistValue)} className={`${primaryButton} w-full`}>{t('保存')}</button>
   </div></Modal>
+}
+
+/** Animated demo (GIF) for an exercise, falling back to the still image, then to the drawn tile. */
+function ExerciseMedia({ exercise }: { exercise: Exercise }) {
+  const { image, gif } = mediaFor(exercise)
+  const [src, setSrc] = useState(gif || image)
+  const [loaded, setLoaded] = useState(false)
+  if (!src) return <div className="mb-4 rounded-[24px] bg-white py-4"><ExerciseThumb name={exercise.name} muscle={exercise.muscle} equipment={exercise.equipment} size={120} className="mx-auto" /></div>
+  return <div className="mb-4 overflow-hidden rounded-[24px] bg-white">
+    <div className="relative mx-auto my-3 h-[180px] w-[180px]">
+      {!loaded && <div className="absolute inset-0 grid place-items-center"><RefreshCw size={18} className="animate-spin text-black/25" /></div>}
+      <img src={src} alt={tv(exercise.name)} onLoad={() => setLoaded(true)} onError={() => { if (src === gif && image) setSrc(image); else setSrc(undefined) }} className={`h-full w-full object-contain transition-opacity ${loaded ? 'opacity-100' : 'opacity-0'}`} />
+    </div>
+    <p className="pb-2 text-center text-[10px] text-black/35">{mediaAttribution}</p>
+  </div>
 }

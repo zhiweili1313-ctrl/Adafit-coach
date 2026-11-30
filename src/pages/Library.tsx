@@ -2,7 +2,7 @@ import { getLang, t, tv } from '../i18n'
 import { Bookmark, Info, RefreshCw, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { exercises } from '../data/exercises'
-import { bodyLabels, dbToExercise, loadExerciseDb, mediaAttribution, mediaBase, type DbExercise } from '../data/exerciseDb'
+import { bodyLabels, dbToExercise, loadExerciseDb, mediaAttribution, mediaBase, mediaFor, type DbExercise } from '../data/exerciseDb'
 import ExerciseThumb from '../components/ExerciseThumb'
 import type { AppData, Exercise } from '../types'
 import { Card, Chip, PageHeader } from '../components/ui'
@@ -41,7 +41,7 @@ export default function Library({ data, onDetail, onFavorite }: { data: AppData;
     <div className="scrollbar-none -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 sm:-mx-5 sm:px-5">{bodyFilters.map(item => <Chip key={item} active={body === item} onClick={() => setBody(item)}>{item === 'all' ? t('全部') : item === 'favorite' ? t('收藏') : t(bodyLabels[item])}</Chip>)}</div>
     <div className="scrollbar-none -mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4 sm:-mx-5 sm:px-5">{equipmentFilters.map(item => <button key={item} onClick={() => setEquipment(item)} className={`min-h-8 shrink-0 rounded-full px-3 text-[11px] ${equipment === item ? 'bg-ember text-white' : 'bg-white/70 text-black/55'}`}>{t(item)}</button>)}</div>
 
-    {curated.length > 0 && <section className="mt-5"><h2 className="mb-2 text-sm text-black/45">{t('常用动作 · 含建议重量')}</h2><div className="space-y-2.5">{curated.map(exercise => <Row key={exercise.id} name={tv(exercise.name)} meta={`${tv(exercise.equipment)} · ${tv(exercise.difficulty)} · ${t('风险')}${tv(exercise.risk)}`} muscle={exercise.muscle} equipment={exercise.equipment} favorite={favorites.includes(exercise.id)} onOpen={() => onDetail(exercise)} onFavorite={() => onFavorite(exercise.id)} />)}</div></section>}
+    {curated.length > 0 && <section className="mt-5"><h2 className="mb-2 text-sm text-black/45">{t('常用动作 · 含建议重量')}</h2><div className="space-y-2.5">{curated.map(exercise => <Row key={exercise.id} image={mediaFor(exercise).image} name={tv(exercise.name)} meta={`${tv(exercise.equipment)} · ${tv(exercise.difficulty)} · ${t('风险')}${tv(exercise.risk)}`} muscle={exercise.muscle} equipment={exercise.equipment} favorite={favorites.includes(exercise.id)} onOpen={() => onDetail(exercise)} onFavorite={() => onFavorite(exercise.id)} />)}</div></section>}
 
     <section className="mt-5">
       <h2 className="mb-2 text-sm text-black/45">{db ? t('完整动作库 · {n} 个', { n: results.length }) : t('完整动作库')}</h2>
