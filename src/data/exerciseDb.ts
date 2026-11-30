@@ -17,14 +17,12 @@ export interface DbExercise {
 }
 
 /**
- * Base URL of the licensed exercise media (a folder containing images/ and videos/).
- * Default: the dataset repo's media via jsDelivr, pinned to a commit so files never shift.
- * Media is (c) Gym visual, used under the project's licence; VITE_EXERCISE_MEDIA_BASE overrides
- * the location (e.g. a self-hosted copy) and an empty value turns images off.
+ * Base URL of exercise media (a folder containing images/ and videos/), e.g.
+ * https://cdn.jsdelivr.net/gh/hasaneyldrm/exercises-dataset@7455efae41b330c265e7cd4b78dfa848e7ce5ebd
+ * Off by default: the dataset's media is (c) Gym visual and is not covered by its MIT licence.
+ * Only set VITE_EXERCISE_MEDIA_BASE once you hold a licence from Gym visual.
  */
-const DEFAULT_MEDIA_BASE = 'https://cdn.jsdelivr.net/gh/hasaneyldrm/exercises-dataset@7455efae41b330c265e7cd4b78dfa848e7ce5ebd'
-const configuredBase = import.meta.env.VITE_EXERCISE_MEDIA_BASE as string | undefined
-export const mediaBase = (configuredBase ?? DEFAULT_MEDIA_BASE).replace(/\/$/, '')
+export const mediaBase = ((import.meta.env.VITE_EXERCISE_MEDIA_BASE as string | undefined) || '').replace(/\/$/, '')
 
 /** Dataset media for the app's built-in exercises (matched by movement). */
 const curatedMedia: Record<string, [string, string]> = {"bench": ["0025-EIeI8Vf.jpg", "0025-EIeI8Vf.gif"], "pulldown": ["0150-eYnzaCm.jpg", "0150-eYnzaCm.gif"], "row": ["0861-fUBheHs.jpg", "0861-fUBheHs.gif"], "squat": ["0043-qXTaZnJ.jpg", "0043-qXTaZnJ.gif"], "rdl": ["0085-wQ2c4XD.jpg", "0085-wQ2c4XD.gif"], "shoulder": ["0405-znQUdHY.jpg", "0405-znQUdHY.gif"], "curl": ["0294-NbVPDMW.jpg", "0294-NbVPDMW.gif"], "pushdown": ["0201-3ZflifB.jpg", "0201-3ZflifB.gif"], "pushup": ["0662-I4hDWkc.jpg", "0662-I4hDWkc.gif"], "pullup": ["0652-lBDjFxJ.jpg", "0652-lBDjFxJ.gif"], "lunge": ["3470-kMzUs9Y.jpg", "3470-kMzUs9Y.gif"], "burpee": ["1160-dK9394r.jpg", "1160-dK9394r.gif"], "mountain-climber": ["0630-RJgzwny.jpg", "0630-RJgzwny.gif"], "outdoor-run": ["0685-oLrKqDH.jpg", "0685-oLrKqDH.gif"], "treadmill": ["3666-rjiM4L3.jpg", "3666-rjiM4L3.gif"], "bike": ["0798-a8VDgLw.jpg", "0798-a8VDgLw.gif"], "elliptical": ["2141-rjtuP6X.jpg", "2141-rjtuP6X.gif"], "jump-rope": ["2612-e1e76I2.jpg", "2612-e1e76I2.gif"], "stair-climber": ["2311-j9Q5crt.jpg", "2311-j9Q5crt.gif"]}

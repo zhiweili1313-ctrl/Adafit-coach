@@ -21,16 +21,19 @@ steps) is used. That data is released under the MIT License:
 Chinese exercise names were translated for this app. The dataset's images and GIFs are
 © Gym visual and are **not** included or used.
 
-## Exercise images and GIFs
+## Exercise images and GIFs (off by default)
 
-The project owner confirmed (2026-11-30) a licence from Gym visual to use the dataset's
-exercise media. The app loads it at runtime from the dataset repository through jsDelivr,
-pinned to commit `7455efae41b330c265e7cd4b78dfa848e7ce5ebd`; nothing is copied into this repo.
+The dataset's images and GIFs are © Gym visual and are **not** covered by its MIT licence
+("Cloning this repository does not grant you any license to the media"). No licence has
+been obtained for this app, so media is **off** and drawn placeholder thumbnails are shown.
 
-- Thumbnails (`images/…jpg`) show in the exercise list; the animated GIF (`videos/…gif`)
-  shows in the exercise detail sheet, at its native 180×180 size.
-- The attribution "© Gym visual — https://gymvisual.com/" is shown wherever media appears.
-- 17 of the app's built-in exercises are matched to a dataset clip (`curatedMedia` in
-  `exerciseDb.ts`); the rest keep a drawn placeholder.
-- `VITE_EXERCISE_MEDIA_BASE` overrides the media location (e.g. a self-hosted copy);
-  setting it to an empty string turns images off.
+The code is ready for licensed media: `exerciseDb.json` keeps only the media file names,
+and 17 built-in exercises are matched to dataset clips (`curatedMedia` in `exerciseDb.ts`).
+After obtaining a licence from Gym visual, set the Vercel environment variable
+
+```
+VITE_EXERCISE_MEDIA_BASE=<folder that contains images/ and videos/>
+```
+
+and redeploy. Thumbnails then appear in the list and the GIF (native 180×180) in the detail
+sheet, with the attribution "© Gym visual — https://gymvisual.com/".
