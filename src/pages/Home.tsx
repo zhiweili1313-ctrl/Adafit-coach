@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowRight, Bot, CalendarDays, Check, CircleCheck, Moon, Sparkles } from 'lucide-react'
 import type { AppData, Tab } from '../types'
 import { dailyScore } from '../services/ruleEngine'
 import { formatLocalDate, greetingForHour, localDateString } from '../services/dateUtils'
-import { dayView, weekDates } from '../services/schedule'
+import { dayView, weekDates, weekIndexOf, weekStarts } from '../services/schedule'
+import WeekPager from '../components/WeekPager'
 import { Avatar, Card, Chip, ProgressBar, Ring } from '../components/ui'
 import { DayCircle, DayDot } from '../components/DayCircle'
 
@@ -34,7 +35,9 @@ export default function Home({ data, onTab, onCheckin, onSettings, onCalendar }:
   const allDone = minimumDone && regularTasks.every(task => task.done)
   const checkedIn = data.checkin.sleepHours > 0
   const caloriePct = data.plan.calorieTarget ? Math.round(totals.calories / data.plan.calorieTarget * 100) : 0
-  const week = weekDates(new Date()).map(day => dayView(data, day))
+  const homeWeeks = useMemo(() => weekStarts(8, 4), [])
+  const thisWeekPage = weekIndexOf(homeWeeks, today)
+  const [weekPage, setWeekPage] = useState(thisWeekPage)
   const visibleTasks = [
     ...(taskFilter !== 'full' ? minimumTasks.map(task => ({ ...task, minimum: true })) : []),
     ...(taskFilter !== 'minimum' ? regularTasks.map(task => ({ ...task, minimum: false })) : [])
@@ -46,15 +49,18 @@ export default function Home({ data, onTab, onCheckin, onSettings, onCalendar }:
       <button onClick={onSettings} title="设置与头像" aria-label="设置与头像" className="shrink-0 rounded-full shadow-soft active:scale-95"><Avatar name={data.profile.name} src={data.profile.avatar} size={48} /></button>
     </header>
 
-    <section className="mb-4">
-      <div className="grid grid-cols-[repeat(7,1fr)_auto] items-end gap-1">
-        {week.map((day, index) => <button key={day.date} onClick={() => onCalendar(day.date)} className="flex flex-col items-center gap-1">
+    <section className="mb-3">
+      <div className="mb-1 flex items-center justify-between">
+        <span className="tabular text-xs text-black/45">{weekPage === thisWeekPage ? '本周' : `${formatLocalDate(homeWeeks[weekPage], { month: 'numeric', day: 'numeric' })} 这一周`}{weekPage !== thisWeekPage && <button onClick={() => setWeekPage(thisWeekPage)} className="ml-2 rounded-full bg-white px-2 py-0.5 text-[11px] text-ink shadow-soft">回到本周</button>}</span>
+        <button onClick={() => onCalendar()} title="打开日程" aria-label="打开日程" className="grid h-9 w-9 place-items-center rounded-full bg-ink text-white"><CalendarDays size={15} /></button>
+      </div>
+      <WeekPager className="-mx-1" pages={homeWeeks} page={weekPage} onPageChange={setWeekPage} getKey={monday => localDateString(monday)} renderPage={monday => <div className="grid grid-cols-7 gap-1 px-1 py-1">
+        {weekDates(monday).map(date => dayView(data, date)).map((day, index) => <button key={day.date} onClick={() => onCalendar(day.date)} className="flex flex-col items-center gap-1">
           <span className={`text-[11px] ${day.kind === 'today' ? 'font-semibold text-ink' : 'text-black/40'}`}>{weekdayLetters[index]}</span>
           <DayCircle day={day} size={40} />
           <DayDot day={day} />
         </button>)}
-        <button onClick={() => onCalendar()} title="打开日程" aria-label="打开日程" className="mb-2.5 ml-1 grid h-10 w-10 place-items-center rounded-full bg-ink text-white"><CalendarDays size={16} /></button>
-      </div>
+      </div>} />
     </section>
 
     <Card className="relative overflow-hidden !p-0">

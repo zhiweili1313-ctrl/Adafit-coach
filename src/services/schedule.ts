@@ -98,3 +98,21 @@ export function weekDates(date: Date) {
 export function shortTrainingLabel(type?: string) {
   return { Push: '推', Pull: '拉', Legs: '腿', Recovery: '恢复', Rest: '休息' }[type || ''] || '训练'
 }
+
+/** Monday dates for a run of weeks: `back` weeks before the current one up to `ahead` after it, stretched to include `include` dates. */
+export function weekStarts(back: number, ahead: number, include: string[] = []) {
+  const thisMonday = weekDates(new Date())[0]
+  const offsets = include.map(date => Math.round((weekDates(parseLocalDate(date))[0].getTime() - thisMonday.getTime()) / (7 * dayMs)))
+  const from = Math.max(-104, Math.min(-back, ...offsets))
+  const to = Math.min(104, Math.max(ahead, ...offsets))
+  return Array.from({ length: to - from + 1 }, (_, index) => {
+    const monday = new Date(thisMonday)
+    monday.setDate(thisMonday.getDate() + (from + index) * 7)
+    return monday
+  })
+}
+
+export function weekIndexOf(weeks: Date[], date: string) {
+  const monday = localDateString(weekDates(parseLocalDate(date))[0])
+  return Math.max(0, weeks.findIndex(week => localDateString(week) === monday))
+}

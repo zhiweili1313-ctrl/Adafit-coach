@@ -1,9 +1,10 @@
-import { useState } from 'react'
-import type { ReactNode } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import type { ReactNode, TouchEvent } from 'react'
 import { Activity, CalendarDays, ChevronLeft, ChevronRight, Droplets, Dumbbell, Moon, Plus, Sparkles, Sun, Utensils, X } from 'lucide-react'
 import type { AppData } from '../types'
 import { addLocalMonths, formatLocalDate, localDateString, parseLocalDate, startOfLocalMonth } from '../services/dateUtils'
-import { dayView, shortTrainingLabel, weekDates, type DayView } from '../services/schedule'
+import { dayView, shortTrainingLabel, weekDates, weekIndexOf, weekStarts, type DayView } from '../services/schedule'
+import WeekPager from './WeekPager'
 import { StatusPill } from './ui'
 import { DayCircle, DayDot, DayLegend } from './DayCircle'
 
@@ -17,7 +18,11 @@ export default function Schedule({ data, initialDate, loading, onRegenerate, onC
   const [monthOpen, setMonthOpen] = useState(false)
   const [viewMonth, setViewMonth] = useState(startOfLocalMonth(parseLocalDate(initialDate || today)))
   const selectedDay = parseLocalDate(selectedDate)
-  const week = weekDates(selectedDay).map(date => dayView(data, date))
+  const historyDates = (data.dailyHistory || []).map(entry => entry.date)
+  const weeks = useMemo(() => weekStarts(8, 8, [...historyDates.slice(-1), selectedDate]), [historyDates.length, selectedDate]) // eslint-disable-line react-hooks/exhaustive-deps
+  const weekPage = weekIndexOf(weeks, selectedDate)
+  const visibleWeek = weekDates(weeks[weekPage])
+  const touchX = useRef<number | null>(null)
   const day = dayView(data, selectedDay)
 
   const shiftWeek = (days: number) => {
@@ -27,6 +32,9 @@ export default function Schedule({ data, initialDate, loading, onRegenerate, onC
     setViewMonth(startOfLocalMonth(next))
   }
   const pick = (date: string) => { setSelectedDate(date); setViewMonth(startOfLocalMonth(parseLocalDate(date))) }
+  const onWeekSwipe = (page: number) => shiftWeek((page - weekPage) * 7)
+  const monthSwipe = { onTouchStart: (event: TouchEvent) => { touchX.current = event.touches[0].clientX }, onTouchEnd: (event: TouchEvent) => { if (touchX.current === null) return; const dx = event.changedTouches[0].clientX - touchX.current; touchX.current = null; if (Math.abs(dx) > 50) setViewMonth(addLocalMonths(viewMonth, dx < 0 ? 1 : -1)) } }
+  const rangeLabel = `${formatLocalDate(visibleWeek[0], { month: 'numeric', day: 'numeric' })} – ${formatLocalDate(visibleWeek[6], { month: 'numeric', day: 'numeric' })}`
 
   const monthStart = startOfLocalMonth(viewMonth)
   const gridStart = new Date(monthStart)
@@ -47,7 +55,7 @@ export default function Schedule({ data, initialDate, loading, onRegenerate, onC
           <button disabled={loading} onClick={onRegenerate} title="AI 重新安排未来 7 天" aria-label="AI 重新安排未来 7 天" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-ink text-white disabled:opacity-60"><Sparkles size={19} className={loading ? 'animate-pulse' : ''} /></button>
         </div>
 
-        {monthOpen ? <div className="mt-4 rounded-[26px] bg-white p-3 shadow-soft">
+        {monthOpen ? <div className="mt-4 rounded-[26px] bg-white p-3 shadow-soft" {...monthSwipe}>
           <div className="mb-2 flex items-center justify-between"><button onClick={() => setViewMonth(addLocalMonths(viewMonth, -1))} aria-label="上个月" className="grid h-9 w-9 place-items-center rounded-full bg-paper"><ChevronLeft size={16} /></button><strong className="text-sm font-medium">{formatLocalDate(viewMonth, { year: 'numeric', month: 'long' })}</strong><button onClick={() => setViewMonth(addLocalMonths(viewMonth, 1))} aria-label="下个月" className="grid h-9 w-9 place-items-center rounded-full bg-paper"><ChevronRight size={16} /></button></div>
           <div className="grid grid-cols-7 gap-1 text-center text-[10px] text-black/35">{['一', '二', '三', '四', '五', '六', '日'].map(label => <span key={label}>{label}</span>)}</div>
           <div className="mt-1 grid grid-cols-7 gap-y-1.5">{monthDays.map(({ view, inMonth }) => {
@@ -59,8 +67,8 @@ export default function Schedule({ data, initialDate, loading, onRegenerate, onC
           })}</div>
           <div className="mt-3"><DayLegend /></div>
         </div> : <>
-          <div className="mt-4 flex items-center justify-between text-xs text-black/45"><button onClick={() => shiftWeek(-7)} className="flex h-8 items-center gap-1 rounded-full px-2"><ChevronLeft size={14} /> 上周</button>{selectedDate !== today && <button onClick={() => pick(today)} className="h-8 rounded-full bg-white px-3 text-ink shadow-soft">回到今天</button>}<button onClick={() => shiftWeek(7)} className="flex h-8 items-center gap-1 rounded-full px-2">下周 <ChevronRight size={14} /></button></div>
-          <div className="mt-2 grid grid-cols-7 gap-1.5">{week.map(view => {
+          <div className="mt-4 flex items-center justify-between text-xs text-black/45"><button onClick={() => shiftWeek(-7)} aria-label="上一周" className="grid h-8 w-8 place-items-center rounded-full"><ChevronLeft size={16} /></button><span className="flex items-center gap-2"><span className="tabular">{rangeLabel}</span>{selectedDate !== today && <button onClick={() => pick(today)} className="h-7 rounded-full bg-white px-3 text-ink shadow-soft">回到今天</button>}</span><button onClick={() => shiftWeek(7)} aria-label="下一周" className="grid h-8 w-8 place-items-center rounded-full"><ChevronRight size={16} /></button></div>
+          <WeekPager className="-mx-1 mt-1" pages={weeks} page={weekPage} onPageChange={onWeekSwipe} getKey={monday => localDateString(monday)} renderPage={monday => <div className="grid grid-cols-7 gap-1.5 px-1 py-1.5">{weekDates(monday).map(date => dayView(data, date)).map(view => {
             const active = view.date === selectedDate
             const tone = active ? 'bg-ink text-white' : view.completed ? 'bg-ember text-white' : view.hasRecord ? 'bg-ember-soft text-ink' : 'bg-white text-ink'
             const progress = view.completed ? 1 : view.progress ?? 0
@@ -70,7 +78,8 @@ export default function Schedule({ data, initialDate, loading, onRegenerate, onC
               <span className={`mt-0.5 max-w-full truncate text-[10px] ${active ? 'text-[#ffb08a]' : view.completed ? 'text-white/85' : view.hasRecord ? 'text-ember' : 'text-black/40'}`}>{subLabel(view)}</span>
               {progress > 0 && <span className="absolute inset-x-2 bottom-1.5 h-1 overflow-hidden rounded-full bg-black/10"><span className={`block h-full rounded-full ${view.completed ? 'bg-white' : 'bg-ember'}`} style={{ width: `${progress * 100}%` }} /></span>}
             </button>
-          })}</div>
+          })}</div>} />
+          <p className="mt-1 text-center text-[10px] text-black/30">左右滑动切换周</p>
           <div className="mt-3"><DayLegend /></div>
         </>}
       </div>
