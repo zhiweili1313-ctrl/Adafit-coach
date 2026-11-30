@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Bot, Camera, Cloud, Download, Image as ImageIcon, LogOut, RefreshCw, Save, Search, Upload } from 'lucide-react'
 import type { AppData, Checkin, DailyHistoryEntry, Exercise, FoodLog, NutritionPlan, Tab } from './types'
 import { exportData, getActiveUsername, loadData, loginLocalUser, logoutLocalUser, registerLocalUser, saveData } from './services/storage'
@@ -15,7 +16,8 @@ import Workout from './pages/Workout'
 import Nutrition from './pages/Nutrition'
 import Progress from './pages/Progress'
 import Library from './pages/Library'
-import { Card, fieldClass, Modal, primaryButton, secondaryButton, Segmented } from './components/ui'
+import { Avatar, Card, fieldClass, Modal, primaryButton, secondaryButton, Segmented } from './components/ui'
+import { squareImage } from './services/image'
 import AccountGate from './components/AccountGate'
 import Schedule from './components/Schedule'
 
@@ -134,12 +136,14 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem('fit-ai-settings') || '') } catch { return { provider: 'None', apiKey: '', model: 'deepseek-chat' } }
   })
   const importRef = useRef<HTMLInputElement>(null)
+  const avatarRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     setData(current => rollDataToToday(current))
   }, [])
 
   useEffect(() => saveData(data, localUsername), [data, localUsername])
+  useEffect(() => { window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior }) }, [tab])
   useEffect(() => {
     if (!supabase) return
     supabase.auth.getSession().then(async ({ data: sessionData }) => {
@@ -217,8 +221,8 @@ export default function App() {
   if (shouldRequireDailyCheckin) return <main className="mx-auto flex min-h-dvh w-full max-w-[min(430px,100dvw)] flex-col bg-paper px-4 py-[max(1.25rem,env(safe-area-inset-top))] sm:px-5">
     <div className="mb-5">
       <p className="text-sm text-black/45">{formatLocalDate(new Date(), { month: 'long', day: 'numeric', weekday: 'short' })}</p>
-      <h1 className="mt-1 text-2xl font-medium">先完成今日状态</h1>
-      <p className="mt-2 text-sm leading-6 text-black/55">每天 6 点后第一次打开时，先记录睡眠、疲劳和训练意愿，AI 会据此生成今天的新计划。</p>
+      <h1 className="mt-1 text-[30px] font-normal tracking-tight">今天状态怎么样？</h1>
+      <p className="mt-1 text-sm text-black/50">点几下就好，AI 会据此安排今天的训练。</p>
     </div>
     <CheckinPanel data={data} loading={loading} submitLabel="保存并进入今日计划" onSave={saveCheckinAndGenerate} />
   </main>
@@ -279,8 +283,8 @@ export default function App() {
   }
 
   return <div className="min-h-dvh overflow-x-hidden bg-[#e4e7ea]">
-    <main className="mx-auto min-h-dvh w-full max-w-[min(430px,100dvw)] bg-paper px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] shadow-app sm:px-5">{renderPage()}</main>
-    <BottomNav tab={tab} onChange={setTab} />
+    <main className="mx-auto min-h-dvh w-full max-w-[min(430px,100dvw)] bg-paper px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] shadow-app sm:px-5">{renderPage()}</main>
+    <BottomNav tab={tab} onChange={setTab} onCoach={() => setModal('coach')} />
 
     {modal === 'checkin' && <CheckinModal data={data} loading={loading} onSave={saveCheckinAndGenerate} onClose={() => setModal(null)} />}
     {modal === 'food' && <PhotoFoodModal ai={ai} initialFood={selectedFood} defaultMeal={foodMeal} onSave={food => { update({ foods: selectedFood ? data.foods.map(item => item.id === food.id ? food : item) : [...data.foods, food] }); if (cloudUser) saveNutritionLog(cloudUser.id, food).catch(() => {}); closeFood() }} onClose={closeFood} />}
@@ -293,7 +297,13 @@ export default function App() {
       <button disabled={loading || !message} onClick={talkToCoach} className={`${primaryButton} mt-4 flex w-full items-center justify-center gap-2`}>{loading ? <RefreshCw size={18} className="animate-spin" /> : <Bot size={18} />} {loading ? '正在分析' : '发送给教练'}</button>
     </Modal>}
     {modal === 'settings' && <Modal title="设置" onClose={() => setModal(null)}>
-      <div className="mb-5 flex items-center gap-3 rounded-2xl bg-white p-4"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-lime text-lg font-medium">{data.profile.name.slice(0,1)}</span><span><strong>{data.profile.name}</strong><small className="block text-black/45">{data.profile.goalType} · {data.profile.goalWeeks} 周</small></span></div>
+      <div className="mb-5 flex items-center gap-4 rounded-[24px] bg-white p-4 shadow-soft">
+        <button onClick={() => avatarRef.current?.click()} aria-label="更换头像" className="relative shrink-0"><Avatar name={data.profile.name} src={data.profile.avatar} size={64} /><span className="absolute -bottom-0.5 -right-0.5 grid h-6 w-6 place-items-center rounded-full bg-ink text-white ring-2 ring-white"><Camera size={12} /></span></button>
+        <span className="min-w-0 flex-1"><strong className="block truncate font-medium">{data.profile.name}</strong><small className="block text-black/45">{data.profile.goalType} · {data.profile.goalWeeks} 周</small>
+          <span className="mt-2 flex gap-2"><button onClick={() => avatarRef.current?.click()} className="min-h-8 rounded-full bg-paper px-3 text-xs">更换头像</button>{data.profile.avatar && <button onClick={() => { const profile = { ...data.profile, avatar: undefined }; update({ profile }); if (cloudUser) saveProfile(cloudUser.id, profile).catch(() => {}) }} className="min-h-8 rounded-full px-3 text-xs text-black/45">移除</button>}</span>
+        </span>
+        <input ref={avatarRef} type="file" accept="image/*" className="hidden" onChange={async event => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; try { const avatar = await squareImage(file); const profile = { ...data.profile, avatar }; update({ profile }); if (cloudUser) saveProfile(cloudUser.id, profile).catch(() => {}) } catch { alert('图片读取失败，请换一张试试') } }} />
+      </div>
       <label className="block text-sm font-medium">姓名<input className={fieldClass} value={data.profile.name} onChange={e => update({ profile: { ...data.profile, name: e.target.value } })} /></label>
       <div className="mt-4 grid grid-cols-2 gap-3"><label className="text-sm font-medium">当前体重<input type="number" className={fieldClass} value={data.profile.weightKg || ''} onFocus={event => event.currentTarget.select()} onChange={e => { const val = +e.target.value; const today = localDateString(); const i = data.weightHistory.findIndex(w => w.date === today); update({ profile: { ...data.profile, weightKg: val }, weightHistory: i >= 0 ? data.weightHistory.map((w, idx) => idx === i ? { ...w, weight: val } : w) : [...data.weightHistory, { date: today, weight: val, waist: 0 }] }) }} onBlur={e => { if (cloudUser) { const val = +e.target.value; if (val > 0) saveBodyMetricsEntry(cloudUser.id, localDateString(), val).catch(() => {}) } }} /></label><label className="text-sm font-medium">目标体重<input type="number" className={fieldClass} value={data.profile.targetWeightKg || ''} onFocus={event => event.currentTarget.select()} onChange={e => update({ profile: { ...data.profile, targetWeightKg: +e.target.value } })} /></label></div>
       {!publicUserMode && <><h3 className="mb-3 mt-6 font-medium">AI 接入</h3>
@@ -326,7 +336,14 @@ export default function App() {
       {!supabaseEnabled && <button onClick={() => { logoutLocalUser(); setLocalUsername(''); setModal(null) }} className={`${secondaryButton} mt-3 flex w-full items-center justify-center gap-2`}><LogOut size={17} /> 退出本地账号</button>}
       <button onClick={() => { const targets = calculateTargets(data.profile); const profile = { ...data.profile, calorieTarget: targets.calories, proteinTarget: targets.protein, waterTarget: targets.water }; update({ profile, plan: generateRulePlan(profile, data.checkin) }); alert('目标与计划已重新计算') }} className={`${secondaryButton} mt-4 flex w-full items-center justify-center gap-2`}><RefreshCw size={17} /> 重新计算计划</button>
     </Modal>}
-    {modal === 'detail' && selected && <Modal title={selected.name} onClose={() => setModal(null)}><div className="flex flex-wrap gap-2 text-xs font-medium"><span className="rounded-xl bg-lime px-3 py-2">{selected.muscle}</span><span className="rounded-xl bg-white px-3 py-2">{selected.equipment}</span><span className="rounded-xl bg-white px-3 py-2">风险 {selected.risk}</span></div><h3 className="mb-2 mt-5 font-medium">动作步骤</h3><ol className="space-y-3">{selected.steps.map((s,i) => <li key={s} className="flex gap-3 text-sm leading-6"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-ink text-xs text-white">{i+1}</span>{s}</li>)}</ol><h3 className="mb-2 mt-5 font-medium">发力感觉</h3><p className="rounded-2xl bg-mist p-4 text-sm leading-6">{selected.cues}</p><h3 className="mb-2 mt-5 font-medium">常见错误</h3><div className="space-y-2">{selected.mistakes.map(m => <p key={m} className="text-sm text-black/60">· {m}</p>)}</div><h3 className="mb-2 mt-5 font-medium">替代动作</h3><p className="text-sm leading-6 text-black/60">{selected.alternatives.join('、')}</p></Modal>}
+    {modal === 'detail' && selected && <Modal title={selected.name} onClose={() => setModal(null)}>
+      <div className="flex flex-wrap gap-2 text-xs font-medium"><span className="rounded-full bg-ember px-3 py-1.5 text-white">{selected.muscle}</span><span className="rounded-full bg-white px-3 py-1.5">{selected.equipment}</span>{selected.risk && <span className="rounded-full bg-white px-3 py-1.5">风险 {selected.risk}</span>}{selected.difficulty && <span className="rounded-full bg-white px-3 py-1.5">{selected.difficulty}</span>}</div>
+      {selected.cues && <p className="mt-4 rounded-2xl bg-mist p-4 text-sm leading-6 text-mist-ink">{selected.cues}</p>}
+      <h3 className="mb-3 mt-5 font-medium">动作步骤</h3><ol className="space-y-3">{selected.steps.map((step, i) => <li key={i} className="flex gap-3 text-sm leading-6"><span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-ink text-xs text-white">{i + 1}</span>{step}</li>)}</ol>
+      {selected.mistakes.length > 0 && <><h3 className="mb-2 mt-5 font-medium">常见错误</h3><div className="space-y-2">{selected.mistakes.map(m => <p key={m} className="text-sm text-black/60">· {m}</p>)}</div></>}
+      {selected.alternatives.length > 0 && <><h3 className="mb-2 mt-5 font-medium">替代动作</h3><p className="text-sm leading-6 text-black/60">{selected.alternatives.join('、')}</p></>}
+      {selected.id.startsWith('db-') && <p className="mt-6 text-[11px] leading-5 text-black/35">动作文字资料来自开源数据集 exercises-dataset（MIT 许可）。</p>}
+    </Modal>}
     {modal === 'replace' && selected && <Modal title="替换动作" onClose={() => setModal(null)}><p className="mb-4 text-sm text-black/50">替换 {selected.name}，优先同肌群、低风险和已有器械。</p>{selected.alternatives.map((name,i) => <button key={name} onClick={() => { const replacement = { ...selected, id: `${selected.id}-alt-${i}`, name, risk: '低' }; update({ plan: { ...data.plan, exercises: data.plan.exercises.map(e => e.id === selected.id ? replacement : e) } }); setModal(null) }} className="mb-2 flex min-h-14 w-full items-center justify-between rounded-2xl bg-white px-4 text-left text-sm font-medium"><span>{name}</span><small className="text-black/35">{i === 0 ? '首选' : '可用'}</small></button>)}</Modal>}
     {modal === 'report' && <ReportModal data={data} cloudUserId={cloudUser?.id} onClose={() => setModal(null)} />}
     {modal === 'nutritionPlan' && <Modal title="今日饮食计划" onClose={() => setModal(null)}>{loading || !nutritionPlan ? <div className="grid min-h-48 place-items-center text-center text-sm text-black/45"><div><RefreshCw className="mx-auto mb-3 animate-spin" />AI 正在结合你的目标生成</div></div> : <div><Card className="!bg-ink text-white"><small className="font-medium text-lime">目标身材</small><h3 className="mt-2 text-lg font-medium">{data.profile.desiredResult}</h3><p className="mt-2 text-sm leading-6 text-white/65">{nutritionPlan.summary}</p></Card><div className="mt-4 space-y-2">{nutritionPlan.meals.map(meal => <Card key={meal.meal}><div className="flex items-center justify-between gap-3"><strong>{meal.meal}</strong><span className="text-right text-xs font-medium text-cobalt">{meal.targetCalories} kcal · {meal.targetProtein}g 蛋白</span></div><p className="mt-2 text-sm leading-6 text-black/55">{meal.suggestion}</p></Card>)}</div><Card className="mt-4 !bg-mist"><strong className="text-sm text-cobalt">今日注意</strong>{nutritionPlan.tips.map(tip => <p key={tip} className="mt-2 text-sm text-black/60">· {tip}</p>)}</Card></div>}</Modal>}
@@ -346,9 +363,6 @@ export default function App() {
       } catch (error) { setCoachReply(error instanceof Error ? error.message : '反馈分析失败'); setModal(null) }
       finally { setLoading(false) }
     }} />}
-    <div className="pointer-events-none fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-1/2 z-40 flex w-full max-w-[min(430px,100dvw)] -translate-x-1/2 justify-end px-5">
-      <button onClick={() => setModal('coach')} title="打开 AI 教练" aria-label="打开 AI 教练" className="pointer-events-auto grid h-14 w-14 place-items-center rounded-full bg-ember text-white shadow-[0_10px_28px_rgba(241,90,34,.38)] active:scale-95"><Bot size={24} /></button>
-    </div>
   </div>
 }
 
@@ -356,23 +370,61 @@ function CheckinModal({ data, loading, onSave, onClose }: { data: AppData; loadi
   return <Modal title="今日状态" onClose={onClose}><CheckinPanel data={data} loading={loading} onSave={onSave} /></Modal>
 }
 
-function CheckinPanel({ data, loading, submitLabel = '保存并让 AI 生成计划', onSave }: { data: AppData; loading: boolean; submitLabel?: string; onSave: (checkin: AppData['checkin']) => void }) {
+const sleepOptions = [5, 6, 6.5, 7, 7.5, 8, 9]
+const fatigueOptions = [{ value: 1, label: '很轻松' }, { value: 2, label: '还不错' }, { value: 3, label: '一般' }, { value: 4, label: '有点累' }, { value: 5, label: '很累' }]
+const timeOptions = [{ value: 0, label: '休息' }, { value: 20, label: '20分' }, { value: 40, label: '40分' }, { value: 60, label: '60分' }, { value: 90, label: '90分' }]
+const motivationOptions = ['不想练', '一般', '可以练', '想上强度']
+const stressOptions = [{ value: 2, label: '低' }, { value: 3, label: '中' }, { value: 4, label: '高' }]
+const bodyParts = ['肩', '胸', '背', '腰', '手臂', '臀', '大腿', '膝盖', '小腿']
+
+/** Quick daily check-in: 4 taps for the essentials, everything else folded under "更多". */
+function CheckinPanel({ data, loading, submitLabel = '保存并生成今日计划', onSave }: { data: AppData; loading: boolean; submitLabel?: string; onSave: (checkin: AppData['checkin']) => void }) {
   const [form, setForm] = useState(data.checkin)
-  return <div className="space-y-5">
-    <p className="rounded-2xl bg-mist p-3 text-xs leading-5 text-mist-ink">修改过程中只保存在当前表单，不会调用 AI。点击底部按钮后才会保存并生成新计划。</p>
-    <label className="block text-sm font-medium">睡眠：{form.sleepHours} 小时<input type="range" min="3" max="10" step=".5" className="mt-3 w-full accent-black" value={form.sleepHours} onChange={e => setForm({ ...form, sleepHours: +e.target.value })} /></label>
-    <label className="block text-sm font-medium">压力：{form.stress} / 5<input type="range" min="1" max="5" className="mt-3 w-full accent-black" value={form.stress} onChange={e => setForm({ ...form, stress: +e.target.value })} /></label>
-    <label className="block text-sm font-medium">疲劳：{form.fatigue} / 5<input type="range" min="1" max="5" className="mt-3 w-full accent-black" value={form.fatigue} onChange={e => setForm({ ...form, fatigue: +e.target.value })} /></label>
-    <div><div className="mb-2 text-sm font-medium">训练意愿</div><Segmented options={['不想练','一般','可以练','想上强度']} value={form.motivation} onChange={motivation => setForm({ ...form, motivation })} /></div>
-    <div><div className="mb-2 text-sm font-medium">可训练时间</div><Segmented options={['0','20','40','60','90']} value={String(form.availableMinutes)} onChange={v => setForm({ ...form, availableMinutes: +v })} /></div>
-    <label className="block text-sm font-medium">酸痛部位<input className={fieldClass} value={form.soreness} onChange={e => setForm({ ...form, soreness: e.target.value })} placeholder="没有可留空" /></label>
-    <label className="block text-sm font-medium">疼痛/不适<input className={fieldClass} value={form.pain} onChange={e => setForm({ ...form, pain: e.target.value })} placeholder="明显疼痛请如实填写" /></label>
-    <div className="grid grid-cols-2 gap-3"><label className="flex items-center justify-between rounded-2xl bg-white p-4 text-sm font-medium">今日外食<input type="checkbox" checked={form.ateOut} onChange={e => setForm({ ...form, ateOut: e.target.checked })} /></label><label className="flex items-center justify-between rounded-2xl bg-white p-4 text-sm font-medium">今日饮酒<input type="checkbox" checked={form.drankAlcohol} onChange={e => setForm({ ...form, drankAlcohol: e.target.checked })} /></label></div>
-    <label className="flex items-center justify-between rounded-2xl bg-white p-4 text-sm font-medium">今天想做有氧<input type="checkbox" className="h-5 w-5 accent-black" checked={form.wantsCardio} onChange={e => setForm({ ...form, wantsCardio: e.target.checked })} /></label>
-    {form.wantsCardio && <div><div className="mb-2 text-sm font-medium">喜欢的有氧方式</div><div className="grid grid-cols-2 gap-2">{['跑步机坡度走','户外跑步','健身单车','椭圆机','划船机','跳绳'].map(type => <button key={type} onClick={() => setForm({ ...form, cardioType: type })} className={`min-h-11 rounded-2xl border px-2 text-xs font-medium ${form.cardioType === type ? 'border-cobalt bg-cobalt text-white' : 'border-black/10 bg-white'}`}>{type}</button>)}</div></div>}
-    <label className="block text-sm font-medium">备注<textarea className={`${fieldClass} min-h-20 py-3`} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} placeholder="例如：今天下班较晚，腿有点沉" /></label>
-    <button disabled={loading} onClick={() => onSave(form)} className={`${primaryButton} flex w-full items-center justify-center gap-2`}>{loading && <RefreshCw size={17} className="animate-spin" />}{loading ? 'AI 正在重算计划' : submitLabel}</button>
+  const [more, setMore] = useState(Boolean(data.checkin.soreness || data.checkin.pain || data.checkin.note || data.checkin.ateOut || data.checkin.drankAlcohol || data.checkin.wantsCardio))
+  const set = (patch: Partial<AppData['checkin']>) => setForm(current => ({ ...current, ...patch }))
+  const toggleSore = (part: string) => {
+    const parts = form.soreness.split(/[、,，\s]+/).filter(Boolean)
+    set({ soreness: (parts.includes(part) ? parts.filter(p => p !== part) : [...parts, part]).join('、') })
+  }
+  const soreParts = form.soreness.split(/[、,，\s]+/).filter(Boolean)
+  const stressLevel = form.stress <= 2 ? 2 : form.stress >= 4 ? 4 : 3
+  const ready = form.sleepHours > 0
+  return <div className="pb-2">
+    <Question title="昨晚睡了多久">
+      <div className="grid grid-cols-7 gap-1.5">{sleepOptions.map(hours => <Tap key={hours} active={form.sleepHours === hours} onClick={() => set({ sleepHours: hours })}><span className="tabular text-base">{hours === 5 ? '≤5' : hours === 9 ? '9+' : hours}</span></Tap>)}</div>
+    </Question>
+    <Question title="现在身体感觉">
+      <div className="grid grid-cols-5 gap-1.5">{fatigueOptions.map(option => <Tap key={option.value} active={form.fatigue === option.value} onClick={() => set({ fatigue: option.value })}><span className="text-xs">{option.label}</span></Tap>)}</div>
+    </Question>
+    <Question title="今天能练多久">
+      <div className="grid grid-cols-5 gap-1.5">{timeOptions.map(option => <Tap key={option.value} active={form.availableMinutes === option.value} onClick={() => set({ availableMinutes: option.value, motivation: option.value === 0 ? '不想练' : form.motivation === '不想练' ? '一般' : form.motivation })}><span className="text-xs">{option.label}</span></Tap>)}</div>
+    </Question>
+    {form.availableMinutes > 0 && <Question title="训练意愿">
+      <div className="grid grid-cols-4 gap-1.5">{motivationOptions.map(option => <Tap key={option} active={form.motivation === option} onClick={() => set({ motivation: option })}><span className="text-xs">{option}</span></Tap>)}</div>
+    </Question>}
+
+    <button onClick={() => setMore(value => !value)} className="mt-2 flex min-h-12 w-full items-center justify-between rounded-2xl bg-white px-4 text-sm shadow-soft"><span>更多情况 <small className="text-black/40">压力、酸痛、外食、有氧（可选）</small></span><span className={`text-black/40 transition ${more ? 'rotate-180' : ''}`}>⌄</span></button>
+    {more && <div className="mt-3 space-y-5 rounded-[22px] bg-white p-4 shadow-soft">
+      <div><p className="mb-2 text-sm">压力</p><div className="grid grid-cols-3 gap-1.5">{stressOptions.map(option => <Tap key={option.value} light active={stressLevel === option.value} onClick={() => set({ stress: option.value })}><span className="text-xs">{option.label}</span></Tap>)}</div></div>
+      <div><p className="mb-2 text-sm">酸痛部位 <small className="text-black/40">可多选</small></p><div className="flex flex-wrap gap-1.5">{bodyParts.map(part => <button key={part} onClick={() => toggleSore(part)} className={`min-h-9 rounded-full px-3.5 text-xs ${soreParts.includes(part) ? 'bg-ink text-white' : 'bg-paper'}`}>{part}</button>)}</div></div>
+      <label className="block text-sm">疼痛或不适<input className={fieldClass} value={form.pain} onChange={e => set({ pain: e.target.value })} placeholder="明显疼痛请写清楚部位，没有就留空" /></label>
+      <div className="flex flex-wrap gap-1.5">{([['ateOut', '今天外食'], ['drankAlcohol', '今天饮酒'], ['wantsCardio', '想做有氧']] as const).map(([key, label]) => <button key={key} onClick={() => set({ [key]: !form[key] })} className={`min-h-10 rounded-full px-4 text-xs ${form[key] ? 'bg-ink text-white' : 'bg-paper'}`}>{form[key] ? '✓ ' : ''}{label}</button>)}</div>
+      {form.wantsCardio && <div className="flex flex-wrap gap-1.5">{['跑步机坡度走', '户外跑步', '健身单车', '椭圆机', '划船机', '跳绳'].map(type => <button key={type} onClick={() => set({ cardioType: type })} className={`min-h-9 rounded-full px-3.5 text-xs ${form.cardioType === type ? 'bg-ember text-white' : 'bg-paper'}`}>{type}</button>)}</div>}
+      <label className="block text-sm">备注<input className={fieldClass} value={form.note} onChange={e => set({ note: e.target.value })} placeholder="例如：下班较晚，腿有点沉" /></label>
+    </div>}
+
+    <div className="sticky bottom-0 -mx-1 mt-4 bg-gradient-to-t from-paper via-paper to-transparent px-1 pb-1 pt-4">
+      <button disabled={loading || !ready} onClick={() => onSave(form)} className={`${primaryButton} flex w-full items-center justify-center gap-2`}>{loading && <RefreshCw size={17} className="animate-spin" />}{loading ? 'AI 正在生成计划' : ready ? submitLabel : '先选择睡眠时长'}</button>
+    </div>
   </div>
+}
+
+function Question({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="mb-5"><h3 className="mb-2.5 text-base">{title}</h3>{children}</section>
+}
+
+function Tap({ active, light = false, onClick, children }: { active: boolean; light?: boolean; onClick: () => void; children: ReactNode }) {
+  return <button onClick={onClick} className={`grid min-h-14 place-items-center rounded-2xl px-1 transition active:scale-95 ${active ? 'bg-ink text-white' : light ? 'bg-paper' : 'bg-white shadow-soft'}`}>{children}</button>
 }
 
 function resizeFoodImage(file: File): Promise<string> {

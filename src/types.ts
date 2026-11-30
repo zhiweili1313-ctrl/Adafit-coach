@@ -4,6 +4,8 @@ export type TrainingType = 'Push' | 'Pull' | 'Legs' | 'Recovery' | 'Rest'
 
 export interface Profile {
   name: string
+  /** Small square JPEG data URL chosen by the user (about 10 KB). */
+  avatar?: string
   gender: string
   age: number
   heightCm: number

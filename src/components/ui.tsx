@@ -104,3 +104,9 @@ export function Modal({ title, children, onClose, action }: { title: string; chi
 export const fieldClass = 'mt-1 min-h-12 w-full rounded-2xl border border-black/[.08] bg-white px-4 text-sm font-normal outline-none transition focus:border-ink'
 export const primaryButton = 'min-h-12 rounded-full bg-ink px-5 font-medium text-white transition active:scale-[.98] disabled:opacity-40'
 export const secondaryButton = 'min-h-11 rounded-full border border-black/10 bg-white px-4 text-sm font-medium transition active:scale-[.98]'
+
+export function Avatar({ name, src, size = 56, className = '' }: { name: string; src?: string; size?: number; className?: string }) {
+  return src
+    ? <img src={src} alt={name} width={size} height={size} className={`shrink-0 rounded-full object-cover ${className}`} style={{ width: size, height: size }} />
+    : <span className={`grid shrink-0 place-items-center rounded-full bg-ember font-medium text-white ${className}`} style={{ width: size, height: size, fontSize: size * .4 }}>{name.slice(0, 1) || '我'}</span>
+}
