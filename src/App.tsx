@@ -276,6 +276,7 @@ export default function App() {
       const foodSummary = newFoods.length ? `\n${t('已加入 {n} 条饮食记录：', { n: newFoods.length })}${newFoods.map(food => `${food.name} ${food.calories} kcal`).join(t('；'))}` : ''
       const reply = `${result.reply}${foodSummary}`
       if (cloudUser) {
+        newFoods.forEach(food => saveNutritionLog(cloudUser.id, food).catch(() => {}))
         saveCoachMessage(cloudUser.id, 'user', message).catch(() => {})
         saveCoachMessage(cloudUser.id, 'assistant', reply).catch(() => {})
       }

@@ -144,3 +144,6 @@ $$;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
+
+-- trigger-only: don't expose it as an RPC endpoint
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
