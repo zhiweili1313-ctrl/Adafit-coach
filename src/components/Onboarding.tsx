@@ -22,7 +22,7 @@ export default function Onboarding({ profile, onComplete }: { profile: Profile; 
 
   return <main className="mx-auto min-h-dvh max-w-[430px] bg-paper px-5 py-6">
     <div className="mb-8 flex items-center justify-between">
-      <div><div className="text-xs font-medium uppercase text-black/40">Adaptive Fit Coach</div><div className="mt-1 text-sm">{t('建立你的自适应计划')}</div></div>
+      <div><div className="text-sm font-semibold tracking-tight text-ember">adafit coach</div><div className="mt-1 text-sm">{t('建立你的自适应计划')}</div></div>
       <span className="flex items-center gap-2"><LangToggle /><span className="text-sm font-medium">{step} / 5</span></span>
     </div>
     <div className="mb-8 grid grid-cols-5 gap-2">{[1,2,3,4,5].map(item => <div key={item} className={`h-1.5 rounded-full ${item <= step ? 'bg-ink' : 'bg-black/10'}`} />)}</div>

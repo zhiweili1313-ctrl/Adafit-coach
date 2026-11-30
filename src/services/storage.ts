@@ -93,6 +93,9 @@ export function loadData(username = getActiveUsername()): AppData {
   }
 }
 
+/** Local cache key for a Supabase account (kept apart from local-mode usernames). */
+export const cloudCacheKey = (userId: string) => `cloud:${userId}`
+
 export function saveData(data: AppData, username = getActiveUsername()) {
   if (!username) return
   localStorage.setItem(userDataKey(username), JSON.stringify(data))

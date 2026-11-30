@@ -2,6 +2,9 @@
 export const en: Record<string, string> = {
   "，": ", ",
   "首页": "Home",
+  "暂时连不上云端": "Can't reach the cloud right now",
+  "你的数据保存在云端，网络恢复后即可继续。": "Your data is stored in the cloud — you can continue once you're back online.",
+  "重试": "Retry",
   "全部收起": "Collapse all",
   "全部展开": "Expand all",
   "{n} 组": "{n} sets",

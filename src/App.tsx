@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Bot, Camera, Cloud, Download, Image as ImageIcon, LogOut, RefreshCw, Save, Search, Upload } from 'lucide-react'
 import type { AppData, Checkin, DailyHistoryEntry, Exercise, FoodLog, NutritionPlan, Tab } from './types'
-import { exportData, getActiveUsername, loadData, loginLocalUser, logoutLocalUser, registerLocalUser, saveData } from './services/storage'
+import { cloudCacheKey, exportData, getActiveUsername, loadData, loginLocalUser, logoutLocalUser, registerLocalUser, saveData } from './services/storage'
 import { calculateTargets, generateRulePlan } from './services/ruleEngine'
 import { analyzeLiveWorkoutFeedback, estimateFoodFromImage, estimateFoodNutrition, generateDailyPlan, generatePersonalizedNutritionPlan, generateSevenDaySchedule, generateWorkoutAdjustment, processCoachMessage, testAIConnection, type AISettings } from './services/aiCoachService'
 import { supabaseEnabled } from './services/supabase'
@@ -133,9 +133,12 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [cloudUser, setCloudUser] = useState<{ id: string; email?: string } | null>(null)
   const [authReady, setAuthReady] = useState(!supabaseEnabled)
+  const [cloudLoadFailed, setCloudLoadFailed] = useState(false)
   const [syncStatus, setSyncStatus] = useState('本地已保存')
   const [aiTestStatus, setAiTestStatus] = useState('')
   const cloudReady = useRef(false)
+  /** Local cache writes for a cloud account start once its real data (cache or cloud) is loaded. */
+  const localReady = useRef(false)
   const [ai, setAi] = useState<AISettings>(() => {
     try { return JSON.parse(localStorage.getItem('fit-ai-settings') || '') } catch { return { provider: 'None', apiKey: '', model: 'deepseek-chat' } }
   })
@@ -146,33 +149,58 @@ export default function App() {
     setData(current => rollDataToToday(current))
   }, [])
 
-  useEffect(() => saveData(data, localUsername), [data, localUsername])
+  // Cloud accounts also keep a local copy (keyed by user id) so a refresh can show their data at once.
+  const storageKey = localUsername || (cloudUser ? cloudCacheKey(cloudUser.id) : '')
+  useEffect(() => { if (localReady.current || !cloudUser) saveData(data, storageKey) }, [data, storageKey, cloudUser])
   useEffect(() => { window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior }) }, [tab])
   useEffect(() => {
     if (!supabase) return
-    supabase.auth.getSession().then(async ({ data: sessionData }) => {
+    let cancelled = false
+    // Load the signed-in user's data before showing anything account-specific, so a refresh never
+    // flashes the first-time questionnaire with empty default data.
+    const openSession = async (user: { id: string; email?: string }) => {
+      const cached = loadData(cloudCacheKey(user.id))
+      const hasCache = cached.onboarded
+      if (hasCache) {
+        localReady.current = true
+        setData(rollDataToToday(cached))
+        setCloudUser({ id: user.id, email: user.email })
+        setAuthReady(true)
+      }
+      let merged: Partial<AppData> | null
+      try {
+        merged = await loadAllCloudData(user.id)
+      } catch {
+        if (cancelled) return
+        setSyncStatus('等待网络恢复')
+        // Cloud unreachable. With a cached copy keep working locally (cloud saving stays off until a
+        // later successful load); without one, show a retry page instead of the empty questionnaire.
+        if (!hasCache) { setCloudLoadFailed(true); setAuthReady(true) }
+        return
+      }
+      if (cancelled) return
+      if (merged) setData(current => mergeCloudData(current, merged))
+      localReady.current = true
+      cloudReady.current = true
+      setCloudUser({ id: user.id, email: user.email })
+      setSyncStatus('云端已同步')
+      setAuthReady(true)
+    }
+    supabase.auth.getSession().then(({ data: sessionData }) => {
       const user = sessionData.session?.user
       if (!user) { cloudReady.current = true; setAuthReady(true); return }
-      setCloudUser({ id: user.id, email: user.email })
-      const merged = await loadAllCloudData(user.id)
-      if (merged) setData(current => mergeCloudData(current, merged))
-      cloudReady.current = true
-      setAuthReady(true)
-      setSyncStatus('云端已同步')
+      openSession(user)
     }).catch(() => { cloudReady.current = true; setAuthReady(true) })
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       const user = session?.user
-      if (user && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
-        loadAllCloudData(user.id).then(merged => {
-          if (merged) setData(current => mergeCloudData(current, merged))
-        }).catch(() => {})
-        setCloudUser({ id: user.id, email: user.email })
-      } else if (!user) {
-        setCloudUser(null)
+      if (!user) {
+        // signed out (INITIAL_SESSION without a user is handled by getSession above)
+        if (event === 'SIGNED_OUT') { cloudReady.current = false; localReady.current = false; setCloudUser(null) }
+        return
       }
-      setAuthReady(true)
+      if (event === 'TOKEN_REFRESHED') setCloudUser(current => current ?? { id: user.id, email: user.email })
     })
-    return () => listener.subscription.unsubscribe()
+    return () => { cancelled = true; listener.subscription.unsubscribe() }
   }, [])
   useEffect(() => {
     if (!cloudUser || !cloudReady.current) return
@@ -185,7 +213,8 @@ export default function App() {
   const update = (patch: Partial<AppData>) => setData(current => ({ ...current, ...patch }))
 
   if (!authReady) return <div className="grid min-h-dvh place-items-center bg-paper text-sm text-black/45">{t('正在检查登录状态...')}</div>
-  if (supabaseEnabled && !cloudUser) return <AccountGate cloudEnabled onLogin={async (account, password) => { const user = await signInWithPassword(account, password); if (user) { const merged = await loadAllCloudData(user.id); if (merged) setData(current => ({ ...current, ...merged, checkin: { ...current.checkin, ...merged.checkin }, plan: { ...current.plan, ...merged.plan, cardio: { ...current.plan.cardio, ...merged.plan?.cardio } } })); setCloudUser({ id: user.id, email: user.email }) } }} onRegister={async (account, password, name) => { const result = await signUpWithPassword(account, password, name); if (!result.session || !result.user) throw new Error('注册成功，请先到邮箱完成验证，再返回登录'); setCloudUser({ id: result.user.id, email: result.user.email }); setData(current => ({ ...current, profile: { ...current.profile, name } })) }} />
+  if (cloudLoadFailed) return <div className="grid min-h-dvh place-items-center bg-paper px-8 text-center"><div><p className="text-lg">{t('暂时连不上云端')}</p><p className="mt-2 text-sm leading-6 text-black/50">{t('你的数据保存在云端，网络恢复后即可继续。')}</p><button onClick={() => window.location.reload()} className={`${primaryButton} mt-5 px-8`}>{t('重试')}</button></div></div>
+  if (supabaseEnabled && !cloudUser) return <AccountGate cloudEnabled onLogin={async (account, password) => { const user = await signInWithPassword(account, password); if (user) { const merged = await loadAllCloudData(user.id); const base = loadData(cloudCacheKey(user.id)); setData(merged ? mergeCloudData(base, merged) : rollDataToToday(base)); localReady.current = true; cloudReady.current = true; setCloudUser({ id: user.id, email: user.email }) } }} onRegister={async (account, password, name) => { const result = await signUpWithPassword(account, password, name); if (!result.session || !result.user) throw new Error('注册成功，请先到邮箱完成验证，再返回登录'); localReady.current = true; cloudReady.current = true; setCloudUser({ id: result.user.id, email: result.user.email }); setData(current => ({ ...current, profile: { ...current.profile, name } })) }} />
   if (!supabaseEnabled && !localUsername) return <AccountGate cloudEnabled={false} onLogin={async (account, password) => { const active = await loginLocalUser(account, password); setLocalUsername(active); setData(loadData(active)) }} onRegister={async (account, password, name) => { const active = await registerLocalUser(account, password, name); setLocalUsername(active); setData(loadData(active)) }} />
 
   if (!data.onboarded) return <Onboarding profile={data.profile} onComplete={async profile => {
@@ -335,7 +364,7 @@ export default function App() {
       <h3 className="mb-3 mt-6 font-medium">{t('数据与账号')}</h3>
       <div className="rounded-2xl bg-white px-4">
         <div className="flex min-h-14 w-full items-center gap-3 border-b border-black/6 text-sm font-medium"><Cloud size={18} />{cloudUser ? `${syncStatus} · ${cloudUser.email || ''}` : supabaseEnabled ? t('Supabase 已配置，登录后同步') : t('当前为本地演示模式')}</div>
-        {cloudUser && <button onClick={async () => { await signOut(); setCloudUser(null); setModal(null) }} className="flex min-h-14 w-full items-center gap-3 border-b border-black/6 text-sm font-medium"><LogOut size={18} />{t('退出账号')}</button>}
+        {cloudUser && <button onClick={async () => { await signOut(); cloudReady.current = false; localReady.current = false; setCloudUser(null); setData(loadData('')); setModal(null) }} className="flex min-h-14 w-full items-center gap-3 border-b border-black/6 text-sm font-medium"><LogOut size={18} />{t('退出账号')}</button>}
         <button onClick={() => exportData(data)} className="flex min-h-14 w-full items-center gap-3 border-b border-black/6 text-sm font-medium"><Download size={18} />{t('导出 JSON')}</button>
         <button onClick={() => importRef.current?.click()} className="flex min-h-14 w-full items-center gap-3 text-sm font-medium"><Upload size={18} />{t('导入 JSON')}</button>
         <input ref={importRef} type="file" accept=".json,application/json" className="hidden" onChange={e => importFile(e.target.files?.[0])} />
