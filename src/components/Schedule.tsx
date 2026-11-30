@@ -1,17 +1,17 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { Activity, CalendarDays, ChevronLeft, ChevronRight, Dumbbell, Moon, Plus, Sparkles, Sun, Utensils, X } from 'lucide-react'
+import { Activity, CalendarDays, ChevronLeft, ChevronRight, Droplets, Dumbbell, Moon, Plus, Sparkles, Sun, Utensils, X } from 'lucide-react'
 import type { AppData } from '../types'
 import { addLocalMonths, formatLocalDate, localDateString, parseLocalDate, startOfLocalMonth } from '../services/dateUtils'
-import { dailyScore } from '../services/ruleEngine'
 import { dayView, shortTrainingLabel, weekDates, type DayView } from '../services/schedule'
 import { StatusPill } from './ui'
+import { DayCircle, DayDot, DayLegend } from './DayCircle'
 
 /**
  * Full-screen schedule: week strip + month toggle on top, a day timeline below.
  * Replaces the old "训练计划日历" modal; same data, same AI 重新安排 action.
  */
-export default function Schedule({ data, initialDate, loading, onRegenerate, onClose, onAddMeal, onOpenWorkout, onCheckin }: { data: AppData; initialDate?: string; loading: boolean; onRegenerate: () => void; onClose: () => void; onAddMeal: (meal: string) => void; onOpenWorkout: () => void; onCheckin: () => void }) {
+export default function Schedule({ data, initialDate, loading, onRegenerate, onClose, onAddMeal, onOpenWorkout, onCheckin, onWater }: { data: AppData; initialDate?: string; loading: boolean; onRegenerate: () => void; onClose: () => void; onAddMeal: (meal: string) => void; onOpenWorkout: () => void; onCheckin: () => void; onWater: () => void }) {
   const today = localDateString()
   const [selectedDate, setSelectedDate] = useState(initialDate || today)
   const [monthOpen, setMonthOpen] = useState(false)
@@ -50,29 +50,33 @@ export default function Schedule({ data, initialDate, loading, onRegenerate, onC
         {monthOpen ? <div className="mt-4 rounded-[26px] bg-white p-3 shadow-soft">
           <div className="mb-2 flex items-center justify-between"><button onClick={() => setViewMonth(addLocalMonths(viewMonth, -1))} aria-label="上个月" className="grid h-9 w-9 place-items-center rounded-full bg-paper"><ChevronLeft size={16} /></button><strong className="text-sm font-medium">{formatLocalDate(viewMonth, { year: 'numeric', month: 'long' })}</strong><button onClick={() => setViewMonth(addLocalMonths(viewMonth, 1))} aria-label="下个月" className="grid h-9 w-9 place-items-center rounded-full bg-paper"><ChevronRight size={16} /></button></div>
           <div className="grid grid-cols-7 gap-1 text-center text-[10px] text-black/35">{['一', '二', '三', '四', '五', '六', '日'].map(label => <span key={label}>{label}</span>)}</div>
-          <div className="mt-1 grid grid-cols-7 gap-1">{monthDays.map(({ view, inMonth }) => {
+          <div className="mt-1 grid grid-cols-7 gap-y-1.5">{monthDays.map(({ view, inMonth }) => {
             const active = view.date === selectedDate
-            return <button key={view.date} onClick={() => { pick(view.date); setMonthOpen(false) }} className={`flex aspect-square flex-col items-center justify-center rounded-full text-sm ${!inMonth ? 'opacity-30' : ''} ${active ? 'bg-ink text-white' : view.kind === 'today' ? 'bg-ember text-white' : view.completed ? 'bg-black/[.08]' : ''}`}>
-              <span className="tabular leading-none">{Number(view.date.slice(-2))}</span>
-              <i className={`mt-1 h-1 w-1 rounded-full ${dotColor(view, active)}`} />
+            return <button key={view.date} onClick={() => { pick(view.date); setMonthOpen(false) }} className={`flex flex-col items-center gap-0.5 ${!inMonth ? 'opacity-30' : ''}`}>
+              <DayCircle day={view} size={38} selected={active} />
+              <DayDot day={view} />
             </button>
           })}</div>
-          <Legend />
+          <div className="mt-3"><DayLegend /></div>
         </div> : <>
           <div className="mt-4 flex items-center justify-between text-xs text-black/45"><button onClick={() => shiftWeek(-7)} className="flex h-8 items-center gap-1 rounded-full px-2"><ChevronLeft size={14} /> 上周</button>{selectedDate !== today && <button onClick={() => pick(today)} className="h-8 rounded-full bg-white px-3 text-ink shadow-soft">回到今天</button>}<button onClick={() => shiftWeek(7)} className="flex h-8 items-center gap-1 rounded-full px-2">下周 <ChevronRight size={14} /></button></div>
           <div className="mt-2 grid grid-cols-7 gap-1.5">{week.map(view => {
             const active = view.date === selectedDate
-            return <button key={view.date} onClick={() => pick(view.date)} className={`flex flex-col items-center rounded-[20px] px-0.5 py-2.5 transition ${active ? 'bg-ink text-white' : 'bg-white shadow-soft'} ${view.kind === 'today' && !active ? 'ring-2 ring-ember' : ''}`}>
-              <span className={`text-[11px] ${active ? 'text-white/55' : 'text-black/40'}`}>{view.weekday.replace('周', '')}</span>
+            const tone = active ? 'bg-ink text-white' : view.completed ? 'bg-ember text-white' : view.hasRecord ? 'bg-ember-soft text-ink' : 'bg-white text-ink'
+            const progress = view.completed ? 1 : view.progress ?? 0
+            return <button key={view.date} onClick={() => pick(view.date)} className={`relative flex flex-col items-center overflow-hidden rounded-[20px] px-0.5 pb-3 pt-2.5 shadow-soft transition ${tone} ${view.kind === 'today' && !active ? 'ring-2 ring-ink' : ''}`}>
+              <span className={`text-[11px] ${active || view.completed ? 'text-white/70' : 'text-black/40'}`}>{view.weekday.replace('周', '')}</span>
               <span className="tabular mt-0.5 text-xl font-normal leading-tight">{Number(view.date.slice(-2))}</span>
-              <span className={`mt-0.5 max-w-full truncate text-[10px] ${active ? 'text-[#ffb08a]' : 'text-black/40'}`}>{subLabel(view)}</span>
+              <span className={`mt-0.5 max-w-full truncate text-[10px] ${active ? 'text-[#ffb08a]' : view.completed ? 'text-white/85' : view.hasRecord ? 'text-ember' : 'text-black/40'}`}>{subLabel(view)}</span>
+              {progress > 0 && <span className="absolute inset-x-2 bottom-1.5 h-1 overflow-hidden rounded-full bg-black/10"><span className={`block h-full rounded-full ${view.completed ? 'bg-white' : 'bg-ember'}`} style={{ width: `${progress * 100}%` }} /></span>}
             </button>
           })}</div>
+          <div className="mt-3"><DayLegend /></div>
         </>}
       </div>
 
       <div key={selectedDate} className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-5">
-        <DaySummary data={data} day={day} />
+        <DaySummary day={day} onCheckin={onCheckin} onAddMeal={onAddMeal} onOpenWorkout={onOpenWorkout} onWater={onWater} water={data.checkin.waterMl} />
         <Timeline data={data} day={day} onAddMeal={onAddMeal} onOpenWorkout={onOpenWorkout} onCheckin={onCheckin} />
       </div>
     </div>
@@ -80,32 +84,21 @@ export default function Schedule({ data, initialDate, loading, onRegenerate, onC
 }
 
 function subLabel(view: DayView) {
-  if (view.kind === 'today') return '今天'
-  if (view.kind === 'past') return view.score !== null ? `${view.score}分` : '无记录'
+  if (view.kind === 'today') return view.completed ? '已达成' : view.score ? `${view.score}分` : '今天'
+  if (view.kind === 'past') return view.completed ? '已达成' : view.score !== null ? `${view.score}分` : '无记录'
   return view.isRest ? '休息' : shortTrainingLabel(view.schedule?.trainingType)
 }
 
-function dotColor(view: DayView, active: boolean) {
-  if (view.completed) return active ? 'bg-white' : 'bg-ink'
-  if (view.kind === 'past') return view.hasRecord ? 'bg-black/30' : 'bg-transparent'
-  return view.isRest ? 'bg-transparent' : active || view.kind === 'today' ? 'bg-white' : 'bg-ember'
-}
-
-function Legend() {
-  return <div className="mt-3 flex flex-wrap items-center justify-center gap-4 text-[10px] text-black/45"><span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-ink" />完成目标</span><span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-black/30" />有记录</span><span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-ember" />计划训练</span><span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full border border-black/20" />休息</span></div>
-}
-
-function DaySummary({ data, day }: { data: AppData; day: DayView }) {
+function DaySummary({ day, onCheckin, onAddMeal, onOpenWorkout, onWater, water }: { day: DayView; onCheckin: () => void; onAddMeal: (meal: string) => void; onOpenWorkout: () => void; onWater: () => void; water: number }) {
   const calories = day.foods.reduce((sum, food) => sum + food.calories, 0)
   const protein = day.foods.reduce((sum, food) => sum + food.protein, 0)
   const plan = day.plan
-  const score = day.kind === 'today'
-    ? dailyScore(calories, protein, data.checkin.waterMl, data.completedExercises.length, data.plan.exercises.length, data.checkin.sleepHours, { calories: data.plan.calorieTarget, protein: data.plan.proteinTarget, water: data.plan.waterTarget })
-    : day.score
+  const score = day.score
   const focus = day.kind === 'past' && !day.hasRecord ? '这天没有记录' : plan?.focus || day.schedule?.focus || '暂无安排'
-  const status = day.completed ? <StatusPill tone="done">完成目标</StatusPill>
+  const status = day.completed ? <StatusPill tone="warn">完成目标</StatusPill>
+    : day.hasRecord ? <StatusPill tone="todo">完成 {score ?? 0}%</StatusPill>
     : day.isRest ? <StatusPill tone="rest">休息</StatusPill>
-    : day.kind === 'past' ? <StatusPill tone="rest">{day.hasRecord ? '未达标' : '无记录'}</StatusPill>
+    : day.kind === 'past' ? <StatusPill tone="rest">无记录</StatusPill>
     : <StatusPill tone="planned">计划训练</StatusPill>
   return <section className="mt-1 rounded-[26px] bg-white p-5 shadow-soft">
     <div className="flex items-start justify-between gap-3"><div className="min-w-0"><small className="text-black/45">{formatLocalDate(parseLocalDate(day.date), { month: 'long', day: 'numeric', weekday: 'long' })}</small><h3 className="mt-0.5 truncate text-xl font-normal">{focus}</h3></div>{status}</div>
@@ -115,7 +108,18 @@ function DaySummary({ data, day }: { data: AppData; day: DayView }) {
       <Stat label="评分" value={score !== null ? String(score) : '—'} />
     </div>
     {(day.kind !== 'future' || day.foods.length > 0) && <p className="tabular mt-3 text-xs text-black/45">饮食 {day.foods.length ? `${calories} kcal · 蛋白质 ${protein}g` : '暂无记录'}{day.checkin ? ` · 饮水 ${day.checkin.waterMl}ml` : ''}</p>}
+    {day.kind !== 'future' && day.progress !== null && <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-black/[.06]"><div className="h-full rounded-full bg-ember transition-all" style={{ width: `${(day.completed ? 1 : day.progress) * 100}%` }} /></div>}
+    {day.kind === 'today' && <div className="mt-4 grid grid-cols-4 gap-2">
+      <QuickAction label="自评" onClick={onCheckin}><Sun size={18} /></QuickAction>
+      <QuickAction label="记一餐" onClick={() => onAddMeal('')}><Utensils size={18} /></QuickAction>
+      <QuickAction label="训练" onClick={onOpenWorkout}><Dumbbell size={18} /></QuickAction>
+      <QuickAction label={`喝水 ${water}`} onClick={onWater}><Droplets size={18} /></QuickAction>
+    </div>}
   </section>
+}
+
+function QuickAction({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return <button onClick={onClick} className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-paper text-[11px] text-black/65 active:scale-95"><span className="text-ink">{children}</span>{label}</button>
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

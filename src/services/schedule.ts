@@ -1,5 +1,6 @@
 import type { AppData, Checkin, DailyHistoryEntry, DailyPlan, FoodLog, ScheduleDay } from '../types'
 import { localDateString, localWeekday, parseLocalDate } from './dateUtils'
+import { dailyScore } from './ruleEngine'
 
 export type DayKind = 'past' | 'today' | 'future'
 
@@ -20,6 +21,8 @@ export interface DayView {
   /** true when something was actually recorded for that day. */
   hasRecord: boolean
   score: number | null
+  /** 0..1 share of the day's goal done (score / 100); null when nothing to measure. */
+  progress: number | null
 }
 
 const dayMs = 86400000
@@ -51,14 +54,19 @@ export function dayView(data: AppData, date: Date): DayView {
   const schedule = scheduleForDate(data, date)
   if (kind === 'today') {
     const foods = data.foods.filter(food => (food.loggedDate || today) === today)
+    const calories = foods.reduce((sum, food) => sum + food.calories, 0)
+    const protein = foods.reduce((sum, food) => sum + food.protein, 0)
+    const score = dailyScore(calories, protein, data.checkin.waterMl, data.completedExercises.length, data.plan.exercises.length, data.checkin.sleepHours, { calories: data.plan.calorieTarget, protein: data.plan.proteinTarget, water: data.plan.waterTarget })
+    const hasRecord = foods.length > 0 || data.completedExercises.length > 0 || data.completedCardio || data.checkin.sleepHours > 0 || data.checkin.waterMl > 0
     return {
       date: key, weekday: localWeekday(date), kind, schedule, history,
       isRest: data.plan.trainingType === 'Rest',
       plan: data.plan, foods, checkin: data.checkin,
       completedExercises: data.completedExercises, completedCardio: data.completedCardio,
-      completed: todayGoalReached(data),
-      hasRecord: foods.length > 0 || data.completedExercises.length > 0 || data.checkin.sleepHours > 0 || data.checkin.waterMl > 0,
-      score: null
+      completed: todayGoalReached(data) || score >= 80,
+      hasRecord,
+      score,
+      progress: hasRecord ? Math.min(1, score / 100) : null
     }
   }
   if (history) return {
@@ -66,13 +74,13 @@ export function dayView(data: AppData, date: Date): DayView {
     isRest: history.plan.trainingType === 'Rest',
     plan: history.plan, foods: history.foods, checkin: history.checkin,
     completedExercises: history.completedExercises, completedCardio: history.completedCardio,
-    completed: history.score >= 80, hasRecord: true, score: history.score
+    completed: history.score >= 80, hasRecord: true, score: history.score, progress: Math.min(1, history.score / 100)
   }
   return {
     date: key, weekday: localWeekday(date), kind, schedule,
     isRest: kind === 'future' ? schedule?.trainingType === 'Rest' : false,
     foods: [], completedExercises: [], completedCardio: false,
-    completed: false, hasRecord: false, score: null
+    completed: false, hasRecord: false, score: null, progress: null
   }
 }
 

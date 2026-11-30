@@ -5,6 +5,7 @@ import { dailyScore } from '../services/ruleEngine'
 import { formatLocalDate, greetingForHour, localDateString } from '../services/dateUtils'
 import { dayView, weekDates } from '../services/schedule'
 import { Avatar, Card, Chip, ProgressBar, Ring } from '../components/ui'
+import { DayCircle, DayDot } from '../components/DayCircle'
 
 const weekdayLetters = ['一', '二', '三', '四', '五', '六', '日']
 
@@ -47,16 +48,12 @@ export default function Home({ data, onTab, onCheckin, onSettings, onCalendar }:
 
     <section className="mb-4">
       <div className="grid grid-cols-[repeat(7,1fr)_auto] items-end gap-1">
-        {week.map((day, index) => {
-          const style = day.kind === 'today' ? 'bg-ember text-white'
-            : day.kind === 'past' ? (day.completed ? 'bg-ink text-white' : day.hasRecord ? 'bg-black/30 text-white' : 'bg-white/60 text-black/30')
-            : day.isRest ? 'bg-transparent text-black/35 ring-1 ring-black/10' : 'bg-white text-ink'
-          return <button key={day.date} onClick={() => onCalendar(day.date)} className="flex flex-col items-center gap-1">
-            <span className={`text-[11px] ${day.kind === 'today' ? 'font-semibold text-ink' : 'text-black/40'}`}>{weekdayLetters[index]}</span>
-            <span className={`tabular grid aspect-square w-full max-w-10 place-items-center rounded-full text-sm font-medium ${style}`}>{Number(day.date.slice(-2))}</span>
-          </button>
-        })}
-        <button onClick={() => onCalendar()} title="打开日程" aria-label="打开日程" className="ml-1 grid h-10 w-10 place-items-center rounded-full bg-ink text-white"><CalendarDays size={16} /></button>
+        {week.map((day, index) => <button key={day.date} onClick={() => onCalendar(day.date)} className="flex flex-col items-center gap-1">
+          <span className={`text-[11px] ${day.kind === 'today' ? 'font-semibold text-ink' : 'text-black/40'}`}>{weekdayLetters[index]}</span>
+          <DayCircle day={day} size={40} />
+          <DayDot day={day} />
+        </button>)}
+        <button onClick={() => onCalendar()} title="打开日程" aria-label="打开日程" className="mb-2.5 ml-1 grid h-10 w-10 place-items-center rounded-full bg-ink text-white"><CalendarDays size={16} /></button>
       </div>
     </section>
 
