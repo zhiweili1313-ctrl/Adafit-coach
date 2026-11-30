@@ -121,6 +121,12 @@ export interface NutritionPlan {
   tips: string[]
 }
 
+export interface ExerciseLog {
+  weight: string
+  reps: string
+  rpe: string
+}
+
 export interface DailyHistoryEntry {
   date: string
   checkin: Checkin
@@ -129,6 +135,7 @@ export interface DailyHistoryEntry {
   completedCardio: boolean
   plan: DailyPlan
   score: number
+  exerciseLogs?: Record<string, ExerciseLog>
 }
 
 export interface AppData {
@@ -137,6 +144,8 @@ export interface AppData {
   foods: FoodLog[]
   completedExercises: string[]
   completedCardio: boolean
+  /** Actual weight / reps / RPE typed in during today's workout, keyed by exercise id. */
+  exerciseLogs?: Record<string, ExerciseLog>
   favoriteExercises: string[]
   plan: DailyPlan
   onboarded: boolean
