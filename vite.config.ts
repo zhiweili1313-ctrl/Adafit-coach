@@ -12,8 +12,8 @@ export default defineConfig({
         name: 'Adaptive Fit Coach',
         short_name: 'Fit Coach',
         description: '自适应 AI 私人健身教练',
-        theme_color: '#131714',
-        background_color: '#f4f6f2',
+        theme_color: '#eef0f2',
+        background_color: '#eef0f2',
         display: 'standalone',
         start_url: '/',
         icons: [

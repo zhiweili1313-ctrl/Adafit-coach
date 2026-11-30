@@ -1,5 +1,6 @@
 import type { Checkin, DailyPlan, Profile } from '../types'
 import { exercises } from '../data/exercises'
+import { t, tv } from '../i18n'
 
 const byIds = (ids: string[]) => exercises.filter(item => ids.includes(item.id))
 
@@ -29,31 +30,31 @@ export function generateRulePlan(profile: Profile, checkin: Checkin, queueIndex 
   if (checkin.availableMinutes === 0 || checkin.motivation === '不想练') {
     trainingType = 'Rest'
     intensity = 'low'
-    reasons.push('今天没有可用训练时间，训练队列顺延')
+    reasons.push(t('今天没有可用训练时间，训练队列顺延'))
   } else if (checkin.pain.trim()) {
     trainingType = 'Recovery'
     intensity = 'low'
     volumeChange = -40
-    reasons.push(`记录到${checkin.pain}不适，优先恢复并避开相关动作`)
-    warnings.push('若疼痛明显或持续，请停止相关动作并咨询专业人士。')
+    reasons.push(t('记录到{pain}不适，优先恢复并避开相关动作', { pain: checkin.pain }))
+    warnings.push(t('若疼痛明显或持续，请停止相关动作并咨询专业人士。'))
   } else {
     if (checkin.sleepHours < 6) {
       intensity = 'low'
       volumeChange -= 20
-      reasons.push('睡眠不足 6 小时，不建议加重量')
+      reasons.push(t('睡眠不足 6 小时，不建议加重量'))
     }
     if (checkin.fatigue >= 4) {
       intensity = 'low'
       volumeChange -= 20
-      reasons.push('疲劳较高，训练量下调')
+      reasons.push(t('疲劳较高，训练量下调'))
     }
     if (checkin.availableMinutes === 20) {
       volumeChange = Math.min(volumeChange, -40)
-      reasons.push('按 20 分钟生成保底训练')
+      reasons.push(t('按 20 分钟生成保底训练'))
     }
     if (checkin.motivation === '想上强度' && checkin.fatigue <= 2 && checkin.sleepHours >= 7) {
       intensity = 'high'
-      reasons.push('恢复良好且训练意愿强，可小幅提高强度')
+      reasons.push(t('恢复良好且训练意愿强，可小幅提高强度'))
     }
   }
 
@@ -67,18 +68,18 @@ export function generateRulePlan(profile: Profile, checkin: Checkin, queueIndex 
   const cardioDuration = cardioEnabled ? (wantsFatLoss ? (checkin.fatigue >= 4 ? 10 : 20) : 10) : 0
   return {
     trainingType, focus,
-    coachMessage: trainingType === 'Rest' ? '今天优先恢复，保持饮食和步数，训练队列不会跳过。' : `今天重点练${focus}，${cardioDuration ? `再完成 ${cardioDuration} 分钟有氧` : '专注力量训练'}，按你的恢复状态稳步推进。`,
+    coachMessage: trainingType === 'Rest' ? t('今天优先恢复，保持饮食和步数，训练队列不会跳过。') : t('今天重点练{focus}，{extra}，按你的恢复状态稳步推进。', { focus: tv(focus), extra: cardioDuration ? t('再完成 {n} 分钟有氧', { n: cardioDuration }) : t('专注力量训练') }),
     intensity,
     duration: trainingType === 'Rest' ? 0 : Math.min(checkin.availableMinutes, profile.sessionDuration),
-    reason: reasons.join('；') || '恢复状态稳定，按训练队列正常推进。',
+    reason: reasons.join(t('；')) || t('恢复状态稳定，按训练队列正常推进。'),
     exercises: byIds(ids),
     calorieTarget: profile.calorieTarget,
     proteinTarget: profile.proteinTarget,
     waterTarget: profile.waterTarget,
     volumeChange,
     minimumTask: trainingType === 'Rest'
-      ? `蛋白质 ${profile.proteinTarget}g，喝水 ${profile.waterTarget / 1000}L，散步 20 分钟。`
-      : `蛋白质至少 ${Math.max(profile.proteinTarget - 20, 100)}g，喝水 2L，完成 20 分钟保底训练。`,
+      ? t('蛋白质 {p}g，喝水 {w}L，散步 20 分钟。', { p: profile.proteinTarget, w: profile.waterTarget / 1000 })
+      : t('蛋白质至少 {p}g，喝水 2L，完成 20 分钟保底训练。', { p: Math.max(profile.proteinTarget - 20, 100) }),
     warnings,
     cardio: {
       enabled: cardioDuration > 0,

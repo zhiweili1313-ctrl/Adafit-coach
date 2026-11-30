@@ -4,17 +4,24 @@ export default {
   theme: {
     extend: {
       colors: {
-        ink: '#131714',
-        paper: '#f4f6f2',
-        lime: '#b7f34a',
-        cobalt: '#275df5',
-        coral: '#ff6b4a'
+        ink: '#141414',
+        paper: '#eef0f2',
+        ember: '#f15a22',
+        'ember-soft': '#fde8de',
+        mist: '#e1e7f1',
+        'mist-ink': '#2b3650',
+        // legacy tokens, remapped to the new palette
+        lime: '#f15a22',
+        coral: '#f15a22',
+        cobalt: '#2b3650'
       },
       fontFamily: {
-        sans: ['Inter', '"Noto Sans SC"', 'system-ui', 'sans-serif']
+        sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Display"', 'Inter', '"PingFang SC"', '"Noto Sans SC"', 'system-ui', 'sans-serif']
       },
       boxShadow: {
-        app: '0 18px 60px rgba(20, 28, 22, .12)'
+        app: '0 18px 60px rgba(20, 24, 32, .10)',
+        soft: '0 1px 2px rgba(20, 24, 32, .04), 0 8px 24px rgba(20, 24, 32, .05)',
+        float: '0 10px 30px rgba(20, 24, 32, .14)'
       }
     }
   },

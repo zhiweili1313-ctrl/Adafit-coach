@@ -1,3 +1,4 @@
+import { locale, t } from '../i18n'
 export function localDateString(date = new Date()) {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -13,11 +14,11 @@ export function localDateTimeString(date = new Date()) {
 }
 
 export function localWeekday(date: Date) {
-  return new Intl.DateTimeFormat('zh-CN', { weekday: 'short' }).format(date)
+  return new Intl.DateTimeFormat(locale(), { weekday: 'short' }).format(date)
 }
 
 export function formatLocalDate(date = new Date(), options: Intl.DateTimeFormatOptions = {}) {
-  return new Intl.DateTimeFormat('zh-CN', options).format(date)
+  return new Intl.DateTimeFormat(locale(), options).format(date)
 }
 
 export function parseLocalDate(date: string) {
@@ -26,11 +27,11 @@ export function parseLocalDate(date: string) {
 }
 
 export function greetingForHour(hour = new Date().getHours()) {
-  if (hour < 6) return '夜深了'
-  if (hour < 11) return '早上好'
-  if (hour < 13) return '中午好'
-  if (hour < 18) return '下午好'
-  return '晚上好'
+  if (hour < 6) return t('夜深了')
+  if (hour < 11) return t('早上好')
+  if (hour < 13) return t('中午好')
+  if (hour < 18) return t('下午好')
+  return t('晚上好')
 }
 
 export function startOfLocalMonth(date = new Date()) {
