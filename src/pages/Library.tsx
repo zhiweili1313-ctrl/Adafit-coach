@@ -34,9 +34,11 @@ export default function Library({ data, onDetail, onFavorite }: { data: AppData;
     (!q || item.n.toLowerCase().includes(q) || item.e.includes(q) || item.t.includes(q) || tv(item.t).toLowerCase().includes(q))
   ).sort((a, b) => body === 'all' && !q ? bodyOrder.indexOf(a.b) - bodyOrder.indexOf(b.b) : 0), [db, body, equipment, q, favorites])
   const total = exercises.length + (db?.length ?? 0)
+  // favourites can point at entries removed from the library; count only ones that still exist
+  const savedCount = favorites.filter(id => !id.startsWith('db-') || !db || db.some(item => `db-${item.i}` === id)).length
 
   return <div>
-    <PageHeader title={t('动作库')} subtitle={t('{n} 个动作 · 已收藏 {f}', { n: db ? total : exercises.length, f: favorites.length })} />
+    <PageHeader title={t('动作库')} subtitle={t('{n} 个动作 · 已收藏 {f}', { n: db ? total : exercises.length, f: savedCount })} />
     <label className="flex min-h-12 items-center gap-2 rounded-full bg-white px-4 shadow-soft"><Search size={18} className="text-black/35" /><input value={query} onChange={e => setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={t('搜索动作、肌群或英文名')} />{query && <button onClick={() => setQuery('')} aria-label={t('清除搜索')} className="grid h-7 w-7 place-items-center rounded-full bg-paper"><X size={14} /></button>}</label>
     <div className="scrollbar-none -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 sm:-mx-5 sm:px-5">{bodyFilters.map(item => <Chip key={item} active={body === item} onClick={() => setBody(item)}>{item === 'all' ? t('全部') : item === 'favorite' ? t('收藏') : t(bodyLabels[item])}</Chip>)}</div>
     <div className="scrollbar-none -mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4 sm:-mx-5 sm:px-5">{equipmentFilters.map(item => <button key={item} onClick={() => setEquipment(item)} className={`min-h-8 shrink-0 rounded-full px-3 text-[11px] ${equipment === item ? 'bg-ember text-white' : 'bg-white/70 text-black/55'}`}>{t(item)}</button>)}</div>

@@ -1,11 +1,11 @@
 import { t, tv } from '../i18n'
 import { Activity, ArrowUp, Bot, Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Dumbbell, Info, Lightbulb, Plus, RefreshCw, Repeat2, TrendingDown, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { AppData, Exercise, ExerciseLog, SetLog } from '../types'
 import { Modal, primaryButton } from '../components/ui'
 import ExerciseThumb from '../components/ExerciseThumb'
-import { mediaFor } from '../data/exerciseDb'
+import { loadExerciseDb, mediaFor } from '../data/exerciseDb'
 
 const emptyLog: ExerciseLog = { weight: '', reps: '', rpe: '' }
 
@@ -37,6 +37,9 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
   const [chatInput, setChatInput] = useState('')
   const [chat, setChat] = useState<{ role: 'user' | 'coach'; text: string }[]>([{ role: 'coach', text: t('训练中遇到重量、动作感觉或疼痛问题，直接告诉我。') }])
   const [chatLoading, setChatLoading] = useState(false)
+  const [, setLibraryReady] = useState(false)
+  // exercise photos for AI-built plans are found by name, which needs the library index
+  useEffect(() => { loadExerciseDb().then(() => setLibraryReady(true)).catch(() => {}) }, [])
   const done = data.completedExercises.length
   const total = exercises.length
   const cardio = data.plan.cardio
