@@ -359,7 +359,7 @@ export default function App() {
     {modal === 'finishWorkout' && <FinishWorkoutModal loading={loading} onClose={() => setModal(null)} onSave={async feedback => {
       setLoading(true)
       try {
-        const result = await generateWorkoutAdjustment(data.profile, { plan: data.plan, completedExercises: data.completedExercises }, feedback, ai) as { reply?: string; volumeChangePercent?: number; reason?: string }
+        const result = await generateWorkoutAdjustment(data.profile, { plan: data.plan, completedExercises: data.completedExercises, loggedSets: data.exerciseLogs || {} }, feedback, ai) as { reply?: string; volumeChangePercent?: number; reason?: string }
         const volumeChange = Number(result.volumeChangePercent) || 0
         update({ plan: { ...data.plan, volumeChange }, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: result.reason || feedback, change: result.reply || t('下次训练量调整 {n}%', { n: volumeChange }) }] })
         if (cloudUser) {

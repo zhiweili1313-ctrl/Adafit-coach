@@ -1,21 +1,38 @@
 import { t, tv } from '../i18n'
-import { Activity, ArrowUp, Bot, Check, ChevronDown, CircleAlert, Dumbbell, Info, RefreshCw, Repeat2, TrendingDown } from 'lucide-react'
+import { Activity, ArrowUp, Bot, Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, CircleAlert, Dumbbell, Info, Lightbulb, Plus, RefreshCw, Repeat2, TrendingDown, X } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import type { AppData, Exercise, ExerciseLog } from '../types'
+import type { AppData, Exercise, ExerciseLog, SetLog } from '../types'
 import { Modal, primaryButton } from '../components/ui'
+import ExerciseThumb from '../components/ExerciseThumb'
+import { mediaFor } from '../data/exerciseDb'
 
 const emptyLog: ExerciseLog = { weight: '', reps: '', rpe: '' }
 
+/** Rows to show for an exercise: saved sets, or one empty row per planned set (older single-entry logs fill row 1). */
+function setsOf(exercise: Exercise, log: ExerciseLog): SetLog[] {
+  if (log.sets?.length) return log.sets
+  const rows = Array.from({ length: Math.max(1, exercise.sets || 1) }, () => ({ reps: '', weight: '' }))
+  if (log.weight || log.reps) rows[0] = { reps: log.reps, weight: log.weight }
+  return rows
+}
+
+/** Keep the summary fields in step with the sets (older screens and the AI read these). */
+function withSets(log: ExerciseLog, sets: SetLog[]): ExerciseLog {
+  const weights = sets.map(set => Number.parseFloat(set.weight)).filter(Number.isFinite)
+  return { ...log, sets, weight: weights.length ? `${Math.max(...weights)}` : '', reps: sets.map(set => set.reps).filter(Boolean).join('/') }
+}
+
 /**
- * Workout page, kept short on purpose: a one-line progress header, then the exercise
- * checklist. Tap the circle to finish an exercise (the next one opens), tap the row to
- * log weight/reps/RPE. Live coaching lives in a sheet behind the "问教练" button.
+ * Workout page: progress + coach note on top, then one card per exercise. Each card collapses
+ * to a single row (thumbnail, name, sets done); expanded it shows the plan hint, a set-by-set
+ * reps/weight table with add/remove, RPE, and Lighter / Swap / How-to. Tap the circle to finish.
  */
 export default function Workout({ data, onComplete, onCompleteCardio, onLowerWeight, onReplace, onDetail, onLiveFeedback, onFinish, onLogChange }: { data: AppData; onComplete: (id: string) => void; onCompleteCardio: () => void; onLowerWeight: (exercise: Exercise) => void; onReplace: (exercise: Exercise) => void; onDetail: (exercise: Exercise) => void; onLiveFeedback: (message: string) => Promise<string>; onFinish: () => void; onLogChange: (id: string, log: ExerciseLog) => void }) {
   const exercises = data.plan.exercises
-  const firstOpen = exercises.find(exercise => !data.completedExercises.includes(exercise.id))?.id ?? null
-  const [open, setOpen] = useState<string | null>(firstOpen)
+  const firstOpen = exercises.find(exercise => !data.completedExercises.includes(exercise.id))?.id
+  const [openIds, setOpenIds] = useState<string[]>(firstOpen ? [firstOpen] : [])
+  const [showNote, setShowNote] = useState(false)
   const [coachOpen, setCoachOpen] = useState(false)
   const [chatInput, setChatInput] = useState('')
   const [chat, setChat] = useState<{ role: 'user' | 'coach'; text: string }[]>([{ role: 'coach', text: t('训练中遇到重量、动作感觉或疼痛问题，直接告诉我。') }])
@@ -23,6 +40,9 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
   const done = data.completedExercises.length
   const total = exercises.length
   const cardio = data.plan.cardio
+  const allOpen = total > 0 && openIds.length === total
+
+  const toggleOpen = (id: string) => setOpenIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
 
   const sendFeedback = async () => {
     const text = chatInput.trim()
@@ -38,9 +58,8 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
     const finishing = !data.completedExercises.includes(exercise.id)
     onComplete(exercise.id)
     if (finishing) {
-      // jump to the next unfinished exercise
       const next = exercises.find(item => item.id !== exercise.id && !data.completedExercises.includes(item.id))
-      setOpen(next?.id ?? null)
+      setOpenIds(current => [...current.filter(id => id !== exercise.id), ...(next && !current.includes(next.id) ? [next.id] : [])])
     }
   }
 
@@ -53,57 +72,81 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
       <button onClick={() => setCoachOpen(true)} className="flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-ink px-4 text-sm text-white active:scale-95"><Bot size={16} />{t('问教练')}</button>
     </header>
 
-    {total > 0 && <div className="mb-3 flex items-center gap-3 rounded-[20px] bg-white px-4 py-3 shadow-soft">
-      <span className="tabular shrink-0 text-lg">{done}<span className="text-sm text-black/35">/{total}</span></span>
-      <div className="flex flex-1 gap-1">{exercises.map(exercise => <i key={exercise.id} className={`h-1.5 flex-1 rounded-full ${data.completedExercises.includes(exercise.id) ? 'bg-ember' : 'bg-black/[.08]'}`} />)}{cardio.enabled && <i className={`h-1.5 w-5 rounded-full ${data.completedCardio ? 'bg-ember' : 'bg-black/[.08]'}`} />}</div>
-      <span className="shrink-0 text-xs text-black/45">{data.plan.trainingType}</span>
-    </div>}
+    <section className="mb-3 rounded-[20px] bg-white px-4 py-3 shadow-soft">
+      {total > 0 && <div className="flex items-center gap-3">
+        <span className="tabular shrink-0 text-lg">{done}<span className="text-sm text-black/35">/{total}</span></span>
+        <div className="flex flex-1 gap-1">{exercises.map(exercise => <i key={exercise.id} className={`h-1.5 flex-1 rounded-full ${data.completedExercises.includes(exercise.id) ? 'bg-ember' : 'bg-black/[.08]'}`} />)}{cardio.enabled && <i className={`h-1.5 w-5 rounded-full ${data.completedCardio ? 'bg-ember' : 'bg-black/[.08]'}`} />}</div>
+        <span className="shrink-0 text-xs text-black/45">{data.plan.trainingType}</span>
+      </div>}
+      <button onClick={() => setShowNote(value => !value)} className={`flex w-full items-start gap-2 text-left ${total > 0 ? 'mt-2.5 border-t border-black/[.05] pt-2.5' : ''}`}>
+        <Lightbulb size={15} className="mt-0.5 shrink-0 text-ember" />
+        <span className="min-w-0 flex-1 text-xs leading-5 text-black/60"><span className={showNote ? '' : 'line-clamp-1'}>{tv(data.plan.coachMessage)}</span>{showNote && <span className="mt-1 block text-black/40">{t('调整依据：')}{tv(data.plan.reason)}</span>}</span>
+        <ChevronDown size={14} className={`mt-0.5 shrink-0 text-black/30 transition ${showNote ? 'rotate-180' : ''}`} />
+      </button>
+    </section>
 
     {data.plan.warnings.map(w => <div key={w} className="mb-3 flex gap-2 rounded-[18px] bg-ember-soft px-4 py-2.5 text-xs leading-5 text-[#9a3412]"><CircleAlert size={16} className="mt-0.5 shrink-0" />{tv(w)}</div>)}
 
-    {total === 0 ? <div className="rounded-[22px] bg-white px-5 py-8 text-center shadow-soft"><div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-paper"><Dumbbell size={20} /></div><h2 className="mt-3 font-medium">{t('今天安排恢复')}</h2><p className="mt-1 text-sm text-black/50">{t('散步 20 分钟，完成拉伸并保持蛋白质摄入。')}</p></div> :
+    {total === 0 ? <div className="rounded-[22px] bg-white px-5 py-8 text-center shadow-soft"><div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-paper"><Dumbbell size={20} /></div><h2 className="mt-3 font-medium">{t('今天安排恢复')}</h2><p className="mt-1 text-sm text-black/50">{t('散步 20 分钟，完成拉伸并保持蛋白质摄入。')}</p></div> : <>
+    <div className="mb-2 flex items-center justify-between px-1">
+      <h2 className="text-sm text-black/45">{t('动作清单')}</h2>
+      <button onClick={() => setOpenIds(allOpen ? [] : exercises.map(exercise => exercise.id))} className="flex h-8 items-center gap-1 rounded-full px-2 text-xs text-black/55">{allOpen ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />}{allOpen ? t('全部收起') : t('全部展开')}</button>
+    </div>
     <div className="space-y-2">{exercises.map((exercise, index) => {
       const completed = data.completedExercises.includes(exercise.id)
-      const expanded = open === exercise.id
+      const expanded = openIds.includes(exercise.id)
       const log = data.exerciseLogs?.[exercise.id] || emptyLog
-      const setLog = (patch: Partial<ExerciseLog>) => onLogChange(exercise.id, { ...log, ...patch })
-      const logged = [log.weight && `${log.weight}`, log.reps && `×${log.reps}`, log.rpe && `RPE ${log.rpe}`].filter(Boolean).join(' ')
-      return <section key={exercise.id} className={`rounded-[22px] bg-white shadow-soft transition ${expanded ? 'ring-1 ring-ink/10' : ''}`}>
+      const sets = setsOf(exercise, log)
+      const filled = sets.filter(set => set.reps || set.weight).length
+      const saveSets = (next: SetLog[]) => onLogChange(exercise.id, withSets(log, next))
+      const editSet = (row: number, patch: Partial<SetLog>) => saveSets(sets.map((set, i) => i === row ? { ...set, ...patch } : set))
+      const thumb = mediaFor(exercise).image
+      return <section key={exercise.id} className="overflow-hidden rounded-[22px] bg-white shadow-soft">
         <div className="flex items-center gap-3 p-2 pr-3">
-          <button onClick={() => toggleDone(exercise)} aria-label={completed ? t('撤销完成') : t('完成动作')} className={`tabular grid h-11 w-11 shrink-0 place-items-center rounded-full text-sm transition active:scale-90 ${completed ? 'bg-ember text-white' : 'border-2 border-black/10 text-black/40'}`}>{completed ? <Check size={19} strokeWidth={2.6} /> : index + 1}</button>
-          <button onClick={() => setOpen(expanded ? null : exercise.id)} className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left">
+          <div className="relative shrink-0">
+            {thumb ? <img src={thumb} alt="" loading="lazy" className="h-14 w-14 rounded-[16px] object-cover" /> : <ExerciseThumb name={exercise.name} muscle={exercise.muscle} equipment={exercise.equipment} size={56} className="rounded-[16px]" />}
+            <button onClick={() => toggleDone(exercise)} aria-label={completed ? t('撤销完成') : t('完成动作')} className={`absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full text-[11px] ring-2 ring-white transition active:scale-90 ${completed ? 'bg-ember text-white' : 'bg-white text-black/45 shadow-soft'}`}>{completed ? <Check size={15} strokeWidth={2.8} /> : index + 1}</button>
+          </div>
+          <button onClick={() => toggleOpen(exercise.id)} className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left">
             <span className="min-w-0 flex-1">
               <strong className={`block truncate font-medium ${completed ? 'text-black/40 line-through decoration-black/20' : ''}`}>{tv(exercise.name)}</strong>
-              <small className="block truncate text-black/45">{exercise.sets} × {exercise.reps} · {exercise.weight}{logged ? <span className="text-ember"> · {logged}</span> : ''}</small>
+              <small className="block truncate text-black/45">{t('{n} 组', { n: sets.length })} × {exercise.reps} · {t('建议')} {exercise.weight}{filled ? <span className="text-ember"> · {t('已记 {n} 组', { n: filled })}</span> : ''}</small>
             </span>
             <ChevronDown size={18} className={`shrink-0 text-black/30 transition ${expanded ? 'rotate-180' : ''}`} />
           </button>
         </div>
-        {expanded && <div className="px-3 pb-3">
-          <p className="tabular px-1 text-[11px] text-black/45">{t('上次')} {exercise.lastWeight} · {t('目标 RPE')} 7-8 · {tv(exercise.muscle)}</p>
-          <div className="mt-2 grid grid-cols-3 gap-1.5">
-            <LogField label={t('重量')} value={log.weight} placeholder={exercise.weight} inputMode="decimal" onChange={value => setLog({ weight: value })} />
-            <LogField label={t('次数')} value={log.reps} placeholder={exercise.reps} inputMode="numeric" onChange={value => setLog({ reps: value.replace(/[^0-9/×x ]/g, '') })} />
-            <LogField label="RPE" value={log.rpe} placeholder="1-10" inputMode="numeric" onChange={value => setLog({ rpe: value.replace(/[^0-9.]/g, '').slice(0, 4) })} />
+
+        {expanded && <div className="border-t border-black/[.05] px-3 pb-3 pt-2">
+          <p className="tabular px-1 text-[11px] text-black/45">{t('建议重量')} {exercise.weight} · {t('上次')} {exercise.lastWeight} · {t('目标 RPE')} 7-8</p>
+          <div className="mt-2 grid grid-cols-[28px_1fr_1fr_32px] items-center gap-x-2 gap-y-1.5 text-[10px] uppercase tracking-wide text-black/40">
+            <span />
+            <span className="px-1">{t('次数')}</span>
+            <span className="px-1">{t('重量 (kg)')}</span>
+            <span />
+            {sets.map((set, row) => <SetRow key={row} index={row} set={set} repsHint={exercise.reps} weightHint={exercise.weight.replace(/\s*kg$/i, '')} onChange={patch => editSet(row, patch)} onRemove={sets.length > 1 ? () => saveSets(sets.filter((_, i) => i !== row)) : undefined} />)}
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <button onClick={() => saveSets([...sets, { reps: '', weight: sets[sets.length - 1]?.weight || '' }])} className="flex h-9 items-center gap-1 rounded-full px-2 text-xs font-medium"><Plus size={15} />{t('添加一组')}</button>
+            <label className="ml-auto flex h-9 items-center gap-2 rounded-full bg-paper pl-3 pr-1 text-xs text-black/45">RPE<input inputMode="numeric" value={log.rpe} onChange={event => onLogChange(exercise.id, { ...withSets(log, sets), rpe: event.target.value.replace(/[^0-9.]/g, '').slice(0, 4) })} placeholder="1-10" className="tabular h-7 w-12 rounded-full bg-white text-center text-sm text-ink outline-none placeholder:text-black/25" /></label>
           </div>
           <div className="mt-2 flex gap-1.5">
             <ActionChip onClick={() => onLowerWeight(exercise)}><TrendingDown size={14} />{t('降重')}</ActionChip>
             <ActionChip onClick={() => onReplace(exercise)}><Repeat2 size={14} />{t('替换')}</ActionChip>
             <ActionChip onClick={() => onDetail(exercise)}><Info size={14} />{t('要领')}</ActionChip>
           </div>
-          <p className="mt-2 line-clamp-2 px-1 text-xs leading-5 text-black/50">{tv(exercise.cues)}</p>
+          <p className="mt-2 flex gap-1.5 rounded-2xl bg-mist px-3 py-2 text-xs leading-5 text-mist-ink"><Lightbulb size={14} className="mt-0.5 shrink-0" />{tv(exercise.cues)}</p>
         </div>}
       </section>
     })}
 
     {cardio.enabled && <section className="flex items-center gap-3 rounded-[22px] bg-white p-2 pr-4 shadow-soft">
-      <button onClick={onCompleteCardio} aria-label={data.completedCardio ? t('撤销完成') : t('完成有氧')} className={`grid h-11 w-11 shrink-0 place-items-center rounded-full transition active:scale-90 ${data.completedCardio ? 'bg-ember text-white' : 'border-2 border-black/10 text-black/40'}`}>{data.completedCardio ? <Check size={19} strokeWidth={2.6} /> : <Activity size={17} />}</button>
-      <span className="min-w-0 flex-1 py-1"><strong className={`block truncate font-medium ${data.completedCardio ? 'text-black/40 line-through decoration-black/20' : ''}`}>{tv(cardio.type)} · {t('{n} 分钟', { n: cardio.duration })}</strong><small className="block truncate text-black/45">{t('训练后有氧')} · {tv(cardio.intensity)}</small></span>
+      <button onClick={onCompleteCardio} aria-label={data.completedCardio ? t('撤销完成') : t('完成有氧')} className={`grid h-14 w-14 shrink-0 place-items-center rounded-[16px] transition active:scale-90 ${data.completedCardio ? 'bg-ember text-white' : 'bg-paper text-black/45'}`}>{data.completedCardio ? <Check size={20} strokeWidth={2.6} /> : <Activity size={19} />}</button>
+      <span className="min-w-0 flex-1 py-1"><strong className={`block truncate font-medium ${data.completedCardio ? 'text-black/40 line-through decoration-black/20' : ''}`}>{tv(cardio.type)} · {t('{n} 分钟', { n: cardio.duration })}</strong><small className="block truncate text-black/45">{t('训练后有氧')} · {tv(cardio.intensity)} · {tv(cardio.target)}</small></span>
     </section>}
-    </div>}
+    </div></>}
 
     <button onClick={onFinish} className={`${primaryButton} mt-4 w-full`}>{done === total && total > 0 ? t('全部完成，结束并保存') : t('结束并保存训练')}</button>
-    <p className="mt-2 text-center text-[11px] text-black/35">{t('点左侧圆圈完成动作，点动作名记录重量和次数')}</p>
+    <p className="mt-2 text-center text-[11px] text-black/35">{t('点缩略图上的圆圈完成动作，点动作名展开按组记录')}</p>
 
     {coachOpen && <Modal title={t('训练实时反馈')} onClose={() => setCoachOpen(false)}>
       <p className="-mt-3 mb-3 text-xs text-black/45">{t('边练边调整重量、次数和动作')}</p>
@@ -114,11 +157,14 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
   </div>
 }
 
-function LogField({ label, value, placeholder, inputMode, onChange }: { label: string; value: string; placeholder: string; inputMode: 'decimal' | 'numeric'; onChange: (value: string) => void }) {
-  return <label className="block rounded-2xl bg-paper px-3 pb-1.5 pt-1">
-    <span className="block text-[10px] text-black/40">{label}</span>
-    <input inputMode={inputMode} value={value} onChange={event => onChange(event.target.value)} placeholder={placeholder} className="tabular w-full bg-transparent text-sm outline-none placeholder:text-black/30" />
-  </label>
+function SetRow({ index, set, repsHint, weightHint, onChange, onRemove }: { index: number; set: SetLog; repsHint: string; weightHint: string; onChange: (patch: Partial<SetLog>) => void; onRemove?: () => void }) {
+  const field = 'tabular h-10 w-full min-w-0 rounded-xl bg-paper px-3 text-sm normal-case tracking-normal text-ink outline-none placeholder:text-black/25 focus:bg-white focus:ring-1 focus:ring-ink/20'
+  return <>
+    <span className="tabular text-center text-sm normal-case tracking-normal text-black/40">{index + 1}</span>
+    <input inputMode="numeric" aria-label={t('第 {n} 组次数', { n: index + 1 })} value={set.reps} onChange={event => onChange({ reps: event.target.value.replace(/[^0-9]/g, '').slice(0, 3) })} placeholder={repsHint} className={field} />
+    <input inputMode="decimal" aria-label={t('第 {n} 组重量', { n: index + 1 })} value={set.weight} onChange={event => onChange({ weight: event.target.value.replace(/[^0-9.]/g, '').slice(0, 6) })} placeholder={weightHint} className={field} />
+    {onRemove ? <button onClick={onRemove} aria-label={t('删除第 {n} 组', { n: index + 1 })} className="grid h-8 w-8 place-items-center rounded-full text-black/35 active:bg-paper"><X size={16} /></button> : <span />}
+  </>
 }
 
 function ActionChip({ onClick, children }: { onClick: () => void; children: ReactNode }) {
