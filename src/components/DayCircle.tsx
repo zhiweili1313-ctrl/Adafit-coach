@@ -11,13 +11,12 @@ export function DayCircle({ day, size = 40, selected = false }: { day: DayView; 
   const c = 2 * Math.PI * r
   const progress = day.completed ? 1 : day.progress ?? 0
   const fill = day.completed ? 'bg-ember text-white'
-    : selected ? 'bg-ink text-white'
+    : selected || day.kind === 'today' ? 'bg-ink text-white'
     : day.hasRecord ? 'bg-ember-soft text-ember'
-    : day.kind === 'future' ? (day.isRest ? 'bg-transparent text-black/35' : 'bg-white text-ink')
-    : day.kind === 'today' ? 'bg-white text-ink'
-    : 'bg-white/60 text-black/30'
+    : day.kind === 'future' ? (day.isRest ? 'bg-transparent text-black/35' : 'bg-paper text-ink')
+    : 'bg-transparent text-black/30'
   return <span className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
-    <span className={`tabular grid place-items-center rounded-full text-sm font-medium ${fill} ${day.kind === 'today' && !selected ? 'ring-2 ring-ink ring-offset-2 ring-offset-paper' : ''} ${day.kind === 'future' && day.isRest && !selected ? 'ring-1 ring-black/10' : ''}`} style={{ width: size - stroke * 2 - 2, height: size - stroke * 2 - 2 }}>{Number(day.date.slice(-2))}</span>
+    <span className={`tabular grid place-items-center rounded-full text-sm font-medium ${fill} ${day.kind === 'future' && day.isRest && !selected ? 'ring-1 ring-black/10' : ''}`} style={{ width: size - stroke * 2 - 2, height: size - stroke * 2 - 2 }}>{Number(day.date.slice(-2))}</span>
     {progress > 0 && !day.completed && <svg width={size} height={size} className="pointer-events-none absolute inset-0 -rotate-90">
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#f15a22" strokeWidth={stroke} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - progress)} />
     </svg>}

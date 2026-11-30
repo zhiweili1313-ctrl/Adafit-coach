@@ -5,6 +5,7 @@ import type { AppData } from '../types'
 import { addLocalMonths, formatLocalDate, localDateString, parseLocalDate, startOfLocalMonth } from '../services/dateUtils'
 import { dayView, shortTrainingLabel, weekDates, weekIndexOf, weekStarts, type DayView } from '../services/schedule'
 import WeekPager from './WeekPager'
+import TapButton from './TapButton'
 import { StatusPill } from './ui'
 import { DayCircle, DayDot, DayLegend } from './DayCircle'
 
@@ -60,24 +61,24 @@ export default function Schedule({ data, initialDate, loading, onRegenerate, onC
           <div className="grid grid-cols-7 gap-1 text-center text-[10px] text-black/35">{['一', '二', '三', '四', '五', '六', '日'].map(label => <span key={label}>{label}</span>)}</div>
           <div className="mt-1 grid grid-cols-7 gap-y-1.5">{monthDays.map(({ view, inMonth }) => {
             const active = view.date === selectedDate
-            return <button key={view.date} onClick={() => { pick(view.date); setMonthOpen(false) }} className={`flex flex-col items-center gap-0.5 ${!inMonth ? 'opacity-30' : ''}`}>
+            return <TapButton key={view.date} onTap={() => { pick(view.date); setMonthOpen(false) }} className={`flex flex-col items-center gap-0.5 ${!inMonth ? 'opacity-30' : ''}`}>
               <DayCircle day={view} size={38} selected={active} />
               <DayDot day={view} />
-            </button>
+            </TapButton>
           })}</div>
           <div className="mt-3"><DayLegend /></div>
         </div> : <>
           <div className="mt-4 flex items-center justify-between text-xs text-black/45"><button onClick={() => shiftWeek(-7)} aria-label="上一周" className="grid h-8 w-8 place-items-center rounded-full"><ChevronLeft size={16} /></button><span className="flex items-center gap-2"><span className="tabular">{rangeLabel}</span>{selectedDate !== today && <button onClick={() => pick(today)} className="h-7 rounded-full bg-white px-3 text-ink shadow-soft">回到今天</button>}</span><button onClick={() => shiftWeek(7)} aria-label="下一周" className="grid h-8 w-8 place-items-center rounded-full"><ChevronRight size={16} /></button></div>
-          <WeekPager className="-mx-1 mt-1" pages={weeks} page={weekPage} onPageChange={onWeekSwipe} getKey={monday => localDateString(monday)} renderPage={monday => <div className="grid grid-cols-7 gap-1.5 px-1 py-1.5">{weekDates(monday).map(date => dayView(data, date)).map(view => {
+          <WeekPager className="-mx-1 mt-1" pages={weeks} page={weekPage} onPageChange={onWeekSwipe} getKey={monday => localDateString(monday)} renderPage={monday => <div className="grid grid-cols-7 gap-1.5 px-1 py-1">{weekDates(monday).map(date => dayView(data, date)).map(view => {
             const active = view.date === selectedDate
             const tone = active ? 'bg-ink text-white' : view.completed ? 'bg-ember text-white' : view.hasRecord ? 'bg-ember-soft text-ink' : 'bg-white text-ink'
             const progress = view.completed ? 1 : view.progress ?? 0
-            return <button key={view.date} onClick={() => pick(view.date)} className={`relative flex flex-col items-center overflow-hidden rounded-[20px] px-0.5 pb-3 pt-2.5 shadow-soft transition ${tone} ${view.kind === 'today' && !active ? 'ring-2 ring-ink' : ''}`}>
+            return <TapButton key={view.date} onTap={() => pick(view.date)} className={`relative flex flex-col items-center overflow-hidden rounded-[20px] border px-0.5 pb-3 pt-2.5 transition ${tone} ${view.kind === 'today' && !active ? 'border-ink' : 'border-black/[.06]'}`}>
               <span className={`text-[11px] ${active || view.completed ? 'text-white/70' : 'text-black/40'}`}>{view.weekday.replace('周', '')}</span>
               <span className="tabular mt-0.5 text-xl font-normal leading-tight">{Number(view.date.slice(-2))}</span>
               <span className={`mt-0.5 max-w-full truncate text-[10px] ${active ? 'text-[#ffb08a]' : view.completed ? 'text-white/85' : view.hasRecord ? 'text-ember' : 'text-black/40'}`}>{subLabel(view)}</span>
               {progress > 0 && <span className="absolute inset-x-2 bottom-1.5 h-1 overflow-hidden rounded-full bg-black/10"><span className={`block h-full rounded-full ${view.completed ? 'bg-white' : 'bg-ember'}`} style={{ width: `${progress * 100}%` }} /></span>}
-            </button>
+            </TapButton>
           })}</div>} />
           <p className="mt-1 text-center text-[10px] text-black/30">左右滑动切换周</p>
           <div className="mt-3"><DayLegend /></div>
