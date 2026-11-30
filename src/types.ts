@@ -127,10 +127,18 @@ export interface NutritionPlan {
   tips: string[]
 }
 
+export interface SetLog {
+  reps: string
+  weight: string
+}
+
 export interface ExerciseLog {
+  /** Summary kept for older data and the AI: heaviest weight and reps per set. */
   weight: string
   reps: string
   rpe: string
+  /** Per-set entries (newer). Missing on logs saved before set-by-set logging. */
+  sets?: SetLog[]
 }
 
 export interface DailyHistoryEntry {
