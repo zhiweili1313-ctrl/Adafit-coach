@@ -67,6 +67,9 @@ export interface Exercise {
   steps: string[]
   mistakes: string[]
   alternatives: string[]
+  /** Optional licensed media URLs (library entries only). */
+  image?: string
+  gif?: string
 }
 
 export interface FoodLog {

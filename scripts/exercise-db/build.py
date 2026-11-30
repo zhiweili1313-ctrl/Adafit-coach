@@ -54,7 +54,9 @@ def main(src):
         out.append({
             'i': x['id'], 'n': zh, 'e': x['name'], 'b': BODY.get(x['body_part'], 'other'),
             'q': EQUIP.get(x['equipment'], x['equipment']), 't': MUSCLE.get(x['target'], x['target']),
-            's': secondary[:4], 'st': [s.strip() for s in x['instruction_steps']['zh'] if s.strip()]
+            's': secondary[:4], 'st': [s.strip() for s in x['instruction_steps']['zh'] if s.strip()],
+            # media file names only (no media): used when VITE_EXERCISE_MEDIA_BASE points at licensed copies
+            'm': os.path.basename(x.get('image') or ''), 'g': os.path.basename(x.get('gif_url') or '')
         })
     dest = os.path.join(ROOT, 'src', 'data', 'exerciseDb.json')
     with open(dest, 'w', encoding='utf-8') as f:

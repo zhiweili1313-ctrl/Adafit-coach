@@ -20,3 +20,16 @@ steps) is used. That data is released under the MIT License:
 
 Chinese exercise names were translated for this app. The dataset's images and GIFs are
 © Gym visual and are **not** included or used.
+
+## Showing exercise images
+
+`exerciseDb.json` keeps only the media **file names** (`m` image, `g` GIF). To show
+pictures, obtain a licence from Gym visual, host the licensed `images/` and `videos/`
+folders yourself, and set the Vercel environment variable:
+
+```
+VITE_EXERCISE_MEDIA_BASE=https://your-media-host/path   # folder that contains images/ and videos/
+```
+
+then redeploy. The app shows the attribution "© Gym visual — https://gymvisual.com/"
+wherever images appear. Without the variable, drawn placeholder thumbnails are used.

@@ -20,6 +20,8 @@ import { Avatar, Card, fieldClass, Modal, primaryButton, secondaryButton, Segmen
 import { squareImage } from './services/image'
 import AccountGate from './components/AccountGate'
 import Schedule from './components/Schedule'
+import ExerciseThumb from './components/ExerciseThumb'
+import { mediaAttribution } from './data/exerciseDb'
 
 type ModalName = 'checkin' | 'coach' | 'settings' | 'food' | 'detail' | 'replace' | 'report' | 'calendar' | 'finishWorkout' | 'nutritionPlan' | 'body' | null
 
@@ -337,6 +339,7 @@ export default function App() {
       <button onClick={() => { const targets = calculateTargets(data.profile); const profile = { ...data.profile, calorieTarget: targets.calories, proteinTarget: targets.protein, waterTarget: targets.water }; update({ profile, plan: generateRulePlan(profile, data.checkin) }); alert('目标与计划已重新计算') }} className={`${secondaryButton} mt-4 flex w-full items-center justify-center gap-2`}><RefreshCw size={17} /> 重新计算计划</button>
     </Modal>}
     {modal === 'detail' && selected && <Modal title={selected.name} onClose={() => setModal(null)}>
+      <div className="mb-4 overflow-hidden rounded-[24px] bg-white">{selected.gif || selected.image ? <img src={selected.gif || selected.image} alt={selected.name} className="mx-auto aspect-square w-full max-w-[260px] object-contain" /> : <ExerciseThumb name={selected.name} muscle={selected.muscle} equipment={selected.equipment} size={120} className="mx-auto my-4" />}{(selected.gif || selected.image) && <p className="pb-2 text-center text-[10px] text-black/35">{mediaAttribution}</p>}</div>
       <div className="flex flex-wrap gap-2 text-xs font-medium"><span className="rounded-full bg-ember px-3 py-1.5 text-white">{selected.muscle}</span><span className="rounded-full bg-white px-3 py-1.5">{selected.equipment}</span>{selected.risk && <span className="rounded-full bg-white px-3 py-1.5">风险 {selected.risk}</span>}{selected.difficulty && <span className="rounded-full bg-white px-3 py-1.5">{selected.difficulty}</span>}</div>
       {selected.cues && <p className="mt-4 rounded-2xl bg-mist p-4 text-sm leading-6 text-mist-ink">{selected.cues}</p>}
       <h3 className="mb-3 mt-5 font-medium">动作步骤</h3><ol className="space-y-3">{selected.steps.map((step, i) => <li key={i} className="flex gap-3 text-sm leading-6"><span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-ink text-xs text-white">{i + 1}</span>{step}</li>)}</ol>
