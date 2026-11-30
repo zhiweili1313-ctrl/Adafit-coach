@@ -246,21 +246,27 @@ export async function loadAllCloudData(userId: string): Promise<Partial<AppData>
   // 没有任何数据
   if (!blob && !nutritionLogs.length && !latestCheckin && !bodyMetrics.length) return null
 
-  // 3. blob 为基础，用独立表数据覆盖对应字段
+  // 3. The user_settings snapshot is the source of truth: it is what the app shows and saves
+  //    after every change. The separate tables are partial logs (e.g. foods added through the AI
+  //    coach or deleted in the app are not reflected there), so they only fill gaps.
   const result: Partial<AppData> = { ...blob ?? {} }
 
-  if (nutritionLogs.length > 0) {
+  if (!Array.isArray(blob?.foods) && nutritionLogs.length > 0) {
     result.foods = nutritionLogs
   }
-  if (latestCheckin) {
+  if (!blob?.checkin && latestCheckin) {
     result.checkin = latestCheckin
   }
   if (bodyMetrics.length > 0) {
-    result.weightHistory = bodyMetrics
-    // 用最新的体重更新 profile.weightKg
-    const latest = bodyMetrics[bodyMetrics.length - 1]
-    if (latest.weight > 0 && result.profile) {
-      result.profile = { ...result.profile, weightKg: latest.weight }
+    // keep snapshot entries, add any dates only the body_metrics table has
+    const snapshot = Array.isArray(blob?.weightHistory) ? blob.weightHistory : []
+    const known = new Set(snapshot.map(entry => entry.date))
+    const merged = [...snapshot, ...bodyMetrics.filter(entry => !known.has(entry.date))]
+    if (merged.every(entry => /^\d{4}-\d{2}-\d{2}$/.test(entry.date))) merged.sort((x, y) => x.date.localeCompare(y.date))
+    result.weightHistory = merged
+    if (!snapshot.length) {
+      const latest = merged[merged.length - 1]
+      if (latest.weight > 0 && result.profile) result.profile = { ...result.profile, weightKg: latest.weight }
     }
   }
 
