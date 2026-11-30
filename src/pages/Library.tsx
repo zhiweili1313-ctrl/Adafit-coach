@@ -2,7 +2,7 @@ import { getLang, t, tv } from '../i18n'
 import { Bookmark, Info, RefreshCw, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { exercises } from '../data/exercises'
-import { bodyLabels, dbToExercise, loadExerciseDb, mediaAttribution, mediaBase, mediaFor, type DbExercise } from '../data/exerciseDb'
+import { bodyLabels, dbToExercise, loadExerciseDb, mediaAttribution, mediaBase, mediaFor, photoCredit, thumbFor, type DbExercise } from '../data/exerciseDb'
 import ExerciseThumb from '../components/ExerciseThumb'
 import type { AppData, Exercise } from '../types'
 import { Card, Chip, PageHeader } from '../components/ui'
@@ -52,10 +52,10 @@ export default function Library({ data, onDetail, onFavorite }: { data: AppData;
         const header = body === 'all' && !q && (index === 0 || shown[index - 1].b !== item.b)
         return <div key={item.i}>
           {header && <h3 className="mb-2 mt-4 px-1 text-xs font-medium text-black/45">{t(bodyLabels[item.b])}</h3>}
-          <Row name={item.n} meta={`${tv(item.q)} · ${tv(item.t)}`} sub={getLang() === 'en' ? undefined : item.e} muscle={bodyLabels[item.b]} equipment={item.q} image={mediaBase && item.m ? `${mediaBase}/images/${item.m}` : undefined} favorite={favorites.includes(id)} onOpen={() => onDetail(dbToExercise(item, db))} onFavorite={() => onFavorite(id)} />
+          <Row name={item.n} meta={`${tv(item.q)} · ${tv(item.t)}`} sub={getLang() === 'en' ? undefined : item.e} muscle={bodyLabels[item.b]} equipment={item.q} image={thumbFor(item)} favorite={favorites.includes(id)} onOpen={() => onDetail(dbToExercise(item, db))} onFavorite={() => onFavorite(id)} />
         </div>
       })}</div>}
-      {db && mediaBase && <p className="mt-3 text-center text-[10px] text-black/35">{t('动作图片')} {mediaAttribution}</p>}
+      {db && <p className="mt-3 text-center text-[10px] text-black/35">{t('动作图片')} {mediaBase ? mediaAttribution : photoCredit}</p>}
       {db && results.length > limit && <button onClick={() => setLimit(value => value + PAGE)} className="mt-3 min-h-12 w-full rounded-full bg-white text-sm shadow-soft">{t('显示更多（还有')} {results.length - limit} {t('个）')}</button>}
       {db && !results.length && !curated.length && <Card className="py-8 text-center text-sm text-black/45">{body === 'favorite' ? t('还没有收藏动作，点动作右侧的书签即可收藏。') : t('没有找到匹配的动作')}</Card>}
     </section>

@@ -37,3 +37,16 @@ VITE_EXERCISE_MEDIA_BASE=<folder that contains images/ and videos/>
 
 and redeploy. Thumbnails then appear in the list and the GIF (native 180×180) in the detail
 sheet, with the attribution "© Gym visual — https://gymvisual.com/".
+
+## Public-domain photos (shown by default)
+
+Exercise photos come from [yuhonas/free-exercise-db](https://github.com/yuhonas/free-exercise-db),
+released under **The Unlicense** (public domain). They load at runtime through jsDelivr, pinned to
+commit `f00c92c7dcf1216a928a52c3706c7ce8e2f71ed5`; nothing is copied into this repo.
+
+- `scripts/exercise-db/match_photos.py` matches library entries to those photos by English name,
+  requiring the same movement, equipment and position words; 400 of 1,317 entries match (field `p`).
+  Unmatched entries keep the drawn placeholder.
+- 20 built-in exercises are mapped by hand (`curatedPhotos` in `exerciseDb.ts`).
+- The detail sheet alternates the start and end photos to show the movement.
+- If licensed Gym visual media is configured (`VITE_EXERCISE_MEDIA_BASE`), it takes priority.

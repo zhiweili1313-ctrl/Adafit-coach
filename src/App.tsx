@@ -22,7 +22,7 @@ import { squareImage } from './services/image'
 import AccountGate from './components/AccountGate'
 import Schedule from './components/Schedule'
 import ExerciseThumb from './components/ExerciseThumb'
-import { mediaAttribution, mediaFor } from './data/exerciseDb'
+import { mediaAttribution, mediaFor, photoCredit } from './data/exerciseDb'
 
 type ModalName = 'checkin' | 'coach' | 'settings' | 'food' | 'detail' | 'replace' | 'report' | 'calendar' | 'finishWorkout' | 'nutritionPlan' | 'body' | null
 
@@ -552,11 +552,25 @@ function BodyMetricsModal({ data, onSave, onClose }: { data: AppData; onSave: (w
   </div></Modal>
 }
 
-/** Animated demo (GIF) for an exercise, falling back to the still image, then to the drawn tile. */
+/** Exercise demo: licensed GIF, or public-domain start/end photos shown alternately, or the drawn tile. */
 function ExerciseMedia({ exercise }: { exercise: Exercise }) {
-  const { image, gif } = mediaFor(exercise)
+  const { image, gif, frames } = mediaFor(exercise)
   const [src, setSrc] = useState(gif || image)
   const [loaded, setLoaded] = useState(false)
+  const [frame, setFrame] = useState(0)
+  useEffect(() => {
+    if (!frames || frames.length < 2) return
+    const timer = window.setInterval(() => setFrame(current => (current + 1) % frames.length), 1100)
+    return () => window.clearInterval(timer)
+  }, [frames?.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (frames?.length && !gif) return <div className="mb-4 overflow-hidden rounded-[24px] bg-white">
+    <div className="relative aspect-[3/2] w-full">
+      {!loaded && <div className="absolute inset-0 grid place-items-center"><RefreshCw size={18} className="animate-spin text-black/25" /></div>}
+      {frames.map((url, index) => <img key={url} src={url} alt={`${tv(exercise.name)} ${index + 1}`} onLoad={() => index === 0 && setLoaded(true)} className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${loaded && index === frame ? 'opacity-100' : 'opacity-0'}`} />)}
+      <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 gap-1.5">{frames.map((url, index) => <i key={url} className={`h-1.5 w-1.5 rounded-full ${index === frame ? 'bg-white' : 'bg-white/50'}`} />)}</div>
+    </div>
+    <p className="py-1.5 text-center text-[10px] text-black/35">{t('示范照片：{credit}', { credit: photoCredit })}</p>
+  </div>
   if (!src) return <div className="mb-4 rounded-[24px] bg-white py-4"><ExerciseThumb name={exercise.name} muscle={exercise.muscle} equipment={exercise.equipment} size={120} className="mx-auto" /></div>
   return <div className="mb-4 overflow-hidden rounded-[24px] bg-white">
     <div className="relative mx-auto my-3 h-[180px] w-[180px]">

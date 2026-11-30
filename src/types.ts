@@ -70,6 +70,7 @@ export interface Exercise {
   /** Optional licensed media URLs (library entries only). */
   image?: string
   gif?: string
+  photos?: string[]
 }
 
 export interface FoodLog {

@@ -2,6 +2,7 @@
 export const en: Record<string, string> = {
   "，": ", ",
   "首页": "Home",
+  "示范照片：{credit}": "Demo photos: {credit}",
   "、": ", ",
   "；": "; ",
   "正在检查登录状态...": "Checking sign-in…",
