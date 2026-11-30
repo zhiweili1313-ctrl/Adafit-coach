@@ -2,6 +2,12 @@ import type { Checkin, DailyPlan, Exercise, FoodLog, NutritionPlan, Profile, Sch
 import { generateRulePlan } from './ruleEngine'
 import { supabase } from './supabase'
 import { localDateString, localWeekday } from './dateUtils'
+import { getLang, t } from '../i18n'
+
+/** Appended to every prompt: reply in the app language while keeping enum values the code relies on. */
+const languageRule = () => getLang() === 'en'
+  ? '\n\nLANGUAGE: The user reads English. Write every human-readable text value in English (reply, name, amount, focus, coachMessage, reason, minimumTask, warnings, suggestion, summary, tips, sourceNote, cardio.type/intensity/target, exercise names and cues). The user may write in English or Chinese; understand both. Keep these machine values exactly as specified: meal must be one of 早餐/午餐/晚餐/加餐 (breakfast/lunch/dinner/snack); trainingType Push/Pull/Legs/Recovery/Rest; intensity low/medium/high. Output valid JSON only.'
+  : '\n\n语言：用简体中文书写所有给用户看的文字。用户可能用中文或英文描述，都要理解。'
 
 export type AISettings = { provider: 'None' | 'DeepSeek' | 'OpenAI' | 'Qwen'; apiKey: string; model: string }
 
@@ -24,11 +30,11 @@ const serverAIEnabled = import.meta.env.VITE_SERVER_AI_ENABLED === 'true'
 const hasAI = (settings?: AISettings) => serverAIEnabled || Boolean(settings?.apiKey && settings.provider !== 'None')
 
 async function callAI(settings: AISettings | undefined, prompt: string, image?: string) {
-  if (!hasAI(settings)) throw new Error('AI 未配置')
+  if (!hasAI(settings)) throw new Error(t('AI 未配置'))
   if (serverAIEnabled) {
     const session = supabase ? (await supabase.auth.getSession()).data.session : null
-    const response = await fetch('/api/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ prompt, image }) })
-    if (!response.ok) throw new Error(`AI 服务请求失败 ${response.status}：${(await response.text()).slice(0, 160)}`)
+    const response = await fetch('/api/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ prompt: prompt + languageRule(), image }) })
+    if (!response.ok) throw new Error(t('AI 服务请求失败 {s}：{d}', { s: response.status, d: (await response.text()).slice(0, 160) }))
     return response.json()
   }
   const localSettings = settings!
@@ -46,20 +52,20 @@ async function callAI(settings: AISettings | undefined, prompt: string, image?: 
     body: JSON.stringify({
       model: localSettings.model,
       ...(image ? {} : { response_format: { type: 'json_object' } }),
-      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userContent }],
+      messages: [{ role: 'system', content: systemPrompt + languageRule() }, { role: 'user', content: userContent }],
       temperature: 0.3,
       max_tokens: 900
     })
   })
   if (!response.ok) {
     const detail = await response.text()
-    throw new Error(`AI 请求失败 ${response.status}：${detail.slice(0, 160)}`)
+    throw new Error(t('AI 请求失败 {s}：{d}', { s: response.status, d: detail.slice(0, 160) }))
   }
   const body = await response.json()
   const content = body?.choices?.[0]?.message?.content
-  if (typeof content !== 'string') throw new Error('AI 返回内容为空')
+  if (typeof content !== 'string') throw new Error(t('AI 返回内容为空'))
   const clean = content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
-  try { return JSON.parse(clean) } catch { throw new Error('AI 返回的不是有效 JSON，请重试') }
+  try { return JSON.parse(clean) } catch { throw new Error(t('AI 返回的不是有效 JSON，请重试')) }
 }
 
 const compactProfile = (profile: Profile) => ({
@@ -84,20 +90,22 @@ const compactContext = (value: unknown) => {
 
 const numberOr = (value: unknown, fallback: number) => Number.isFinite(Number(value)) ? Number(value) : fallback
 
-function normalizeFood(value: unknown, fallbackName = 'AI 识别餐食'): Omit<FoodLog, 'id'> {
+function normalizeFood(value: unknown, fallbackName = t('AI 识别餐食')): Omit<FoodLog, 'id'> {
   const item = value && typeof value === 'object' ? value as Record<string, unknown> : {}
-  const meal = ['早餐', '午餐', '晚餐', '加餐'].includes(String(item.meal)) ? String(item.meal) : '加餐'
+  const mealAlias: Record<string, string> = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', snack: '加餐', snacks: '加餐' }
+  const rawMeal = String(item.meal || '').trim()
+  const meal = ['早餐', '午餐', '晚餐', '加餐'].includes(rawMeal) ? rawMeal : mealAlias[rawMeal.toLowerCase()] || '加餐'
   return {
     name: String(item.name || fallbackName),
     meal,
-    amount: String(item.amount || '1 份'),
+    amount: String(item.amount || t('1 份')),
     calories: Math.max(0, Math.round(numberOr(item.calories, 0))),
     protein: Math.max(0, Math.round(numberOr(item.protein, 0))),
     carbs: Math.max(0, Math.round(numberOr(item.carbs, 0))),
     fat: Math.max(0, Math.round(numberOr(item.fat, 0))),
     ateOut: Boolean(item.ateOut),
     estimated: true,
-    sourceNote: String(item.sourceNote || 'AI 根据常见份量估算，实际数值会因门店和做法变化')
+    sourceNote: String(item.sourceNote || t('AI 根据常见份量估算，实际数值会因门店和做法变化'))
   }
 }
 
@@ -142,9 +150,9 @@ function alignPlanWithCheckin(plan: DailyPlan, checkin: Checkin): DailyPlan {
     duration,
     exercises: duration === 0 ? [] : plan.exercises,
     minimumTask: availableMinutes <= 20
-      ? `今天只有 ${availableMinutes} 分钟，优先完成保底训练、饮水和蛋白质。`
+      ? t('今天只有 {n} 分钟，优先完成保底训练、饮水和蛋白质。', { n: availableMinutes })
       : plan.minimumTask,
-    reason: `${plan.reason} 今日自评：可训练 ${availableMinutes} 分钟，疲劳 ${checkin.fatigue}/5，训练意愿「${checkin.motivation}」。`,
+    reason: `${plan.reason} ${t('今日自评：可训练 {n} 分钟，疲劳 {f}/5，训练意愿「{m}」。', { n: availableMinutes, f: checkin.fatigue, m: t(checkin.motivation) })}`,
     cardio: {
       ...plan.cardio,
       enabled: plan.cardio.enabled && cardioDuration > 0,
@@ -174,8 +182,8 @@ export async function generateDailyPlan(profile: Profile, recentData: unknown, t
 }
 
 export async function estimateFoodNutrition(description: string, meal: string, settings?: AISettings): Promise<Omit<FoodLog, 'id'>> {
-  if (!hasAI(settings)) throw new Error('AI 服务尚未配置')
-  const cacheKey = `fit-food-cache:${serverAIEnabled ? 'server' : settings?.provider}:${description.trim().toLowerCase()}:${meal}`
+  if (!hasAI(settings)) throw new Error(t('AI 服务尚未配置'))
+  const cacheKey = `fit-food-cache:${getLang()}:${serverAIEnabled ? 'server' : settings?.provider}:${description.trim().toLowerCase()}:${meal}`
   try {
     const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null') as { savedAt: number; value: Omit<FoodLog, 'id'> } | null
     if (cached && Date.now() - cached.savedAt < 7 * 24 * 60 * 60 * 1000) return cached.value
@@ -187,9 +195,9 @@ export async function estimateFoodNutrition(description: string, meal: string, s
 }
 
 export async function estimateFoodFromImage(image: string, meal: string, note: string, settings?: AISettings): Promise<Omit<FoodLog, 'id'>> {
-  if (!hasAI(settings)) throw new Error('AI service is not configured')
+  if (!hasAI(settings)) throw new Error(t('AI 服务尚未配置'))
   const result = await callAI(settings, `识别这张餐食照片，并估算整份餐食的营养。餐次：${meal}。用户补充：${note || '无'}。如果画面不清楚、被遮挡、或无法确定食材，请在 sourceNote 中说明低置信度，并给出保守估算。只输出一个对象，字段必须是 name, meal, amount, calories, protein, carbs, fat, ateOut, sourceNote。数值表示整份餐食。`, image)
-  return normalizeFood(result, note || '照片识别餐食')
+  return normalizeFood(result, note || t('照片识别餐食'))
 }
 
 export async function generatePersonalizedNutritionPlan(profile: Profile, checkin: Checkin, plan: DailyPlan, currentFoods: FoodLog[], settings?: AISettings): Promise<NutritionPlan> {
@@ -197,16 +205,16 @@ export async function generatePersonalizedNutritionPlan(profile: Profile, checki
   const remainingCalories = Math.max(0, plan.calorieTarget - consumed.calories)
   const remainingProtein = Math.max(0, plan.proteinTarget - consumed.protein)
   const fallback: NutritionPlan = {
-    summary: `围绕“${profile.desiredResult || profile.goalType}”安排饮食，今天剩余约 ${remainingCalories} kcal 和 ${remainingProtein}g 蛋白质。`,
+    summary: t('围绕“{goal}”安排饮食，今天剩余约 {c} kcal 和 {p}g 蛋白质。', { goal: profile.desiredResult || t(profile.goalType), c: remainingCalories, p: remainingProtein }),
     meals: [
-      { meal: '早餐', targetCalories: Math.round(plan.calorieTarget * .25), targetProtein: Math.round(plan.proteinTarget * .25), suggestion: '主食、蛋白质和水果搭配' },
-      { meal: '午餐', targetCalories: Math.round(plan.calorieTarget * .35), targetProtein: Math.round(plan.proteinTarget * .35), suggestion: '瘦肉或鱼、米饭和两份蔬菜' },
-      { meal: '晚餐', targetCalories: Math.round(plan.calorieTarget * .3), targetProtein: Math.round(plan.proteinTarget * .3), suggestion: '优先优质蛋白，按剩余热量调整主食' },
-      { meal: '加餐', targetCalories: Math.round(plan.calorieTarget * .1), targetProtein: Math.round(plan.proteinTarget * .1), suggestion: '低脂奶、鸡蛋或水果' }
+      { meal: '早餐', targetCalories: Math.round(plan.calorieTarget * .25), targetProtein: Math.round(plan.proteinTarget * .25), suggestion: t('主食、蛋白质和水果搭配') },
+      { meal: '午餐', targetCalories: Math.round(plan.calorieTarget * .35), targetProtein: Math.round(plan.proteinTarget * .35), suggestion: t('瘦肉或鱼、米饭和两份蔬菜') },
+      { meal: '晚餐', targetCalories: Math.round(plan.calorieTarget * .3), targetProtein: Math.round(plan.proteinTarget * .3), suggestion: t('优先优质蛋白，按剩余热量调整主食') },
+      { meal: '加餐', targetCalories: Math.round(plan.calorieTarget * .1), targetProtein: Math.round(plan.proteinTarget * .1), suggestion: t('低脂奶、鸡蛋或水果') }
     ],
-    tips: ['不采用极端节食', '训练日和休息日都要保证蛋白质', checkin.ateOut ? '今天外食，注意酱汁和隐形油脂' : '优先选择容易估算份量的食物']
+    tips: [t('不采用极端节食'), t('训练日和休息日都要保证蛋白质'), checkin.ateOut ? t('今天外食，注意酱汁和隐形油脂') : t('优先选择容易估算份量的食物')]
   }
-  if (!hasAI(settings)) throw new Error('训练日历需要 AI 服务')
+  if (!hasAI(settings)) throw new Error(t('饮食计划需要 AI 服务'))
   try {
     const result = await callAI(settings, `制定今天的个性化饮食计划。输出 {"summary":"","meals":[{"meal":"早餐","targetCalories":0,"targetProtein":0,"suggestion":""}],"tips":[""]}。四餐热量总和接近 ${plan.calorieTarget}，蛋白质总和接近 ${plan.proteinTarget}。禁止极端节食。用户：${JSON.stringify(compactProfile(profile))}；今日：${JSON.stringify(compactCheckin(checkin))}；训练：${JSON.stringify({ focus: plan.focus, intensity: plan.intensity, duration: plan.duration, cardio: plan.cardio })}；已摄入：${JSON.stringify(consumed)}`)
     const raw = result as Record<string, unknown>
@@ -217,13 +225,13 @@ export async function generatePersonalizedNutritionPlan(profile: Profile, checki
 
 export async function processCoachMessage(profile: Profile, recentData: unknown, todayCheckin: Checkin, userMessage: string, settings?: AISettings): Promise<CoachResult> {
   if (!hasAI(settings)) {
-    return { reply: '当前未配置 AI。你仍可使用今日状态规则生成训练计划；自动识别餐食需要先配置 API Key。', foods: [] }
+    return { reply: t('当前未配置 AI。你仍可使用今日状态规则生成训练计划；自动识别餐食需要先配置 API Key。'), foods: [] }
   }
   const fallbackPlan = generateRulePlan(profile, todayCheckin)
   const result = await callAI(settings, `理解用户意图并返回 JSON。用户如果描述今天吃过的食物，必须拆成 foods 数组并估算整份热量和三大营养。只有用户明确要求改训练时才返回 plan，否则 plan 为 null。格式：{"reply":"简短回复","foods":[{"name":"","meal":"早餐/午餐/晚餐/加餐","amount":"","calories":0,"protein":0,"carbs":0,"fat":0,"ateOut":false,"sourceNote":"估算依据"}],"plan":null}。档案：${JSON.stringify(compactProfile(profile))}；近期摘要：${compactContext(recentData)}；今日：${JSON.stringify(compactCheckin(todayCheckin))}；消息：${userMessage}`)
   const raw = result && typeof result === 'object' ? result as Record<string, unknown> : {}
   return {
-    reply: typeof raw.reply === 'string' ? raw.reply : '已分析你的情况。',
+    reply: typeof raw.reply === 'string' ? raw.reply : t('已分析你的情况。'),
     foods: Array.isArray(raw.foods) ? raw.foods.map(food => normalizeFood(food)) : [],
     plan: raw.plan ? normalizePlan(raw.plan, fallbackPlan) : undefined
   }
@@ -248,23 +256,23 @@ export async function generateSevenDaySchedule(profile: Profile, todayCheckin: C
 export async function generateDietAdvice(profile: Profile, nutritionLogs: FoodLog[], settings?: AISettings) {
   if (!settings?.apiKey) {
     const protein = nutritionLogs.reduce((sum, item) => sum + item.protein, 0)
-    return { summary: protein < profile.proteinTarget - 30 ? `还差 ${profile.proteinTarget - protein}g 蛋白质，下一餐优先瘦肉、鱼、蛋或低脂奶。` : '蛋白质进度良好，保持总热量稳定。' }
+    return { summary: protein < profile.proteinTarget - 30 ? t('还差 {n}g 蛋白质，下一餐优先瘦肉、鱼、蛋或低脂奶。', { n: profile.proteinTarget - protein }) : t('蛋白质进度良好，保持总热量稳定。') }
   }
   return callAI(settings, `给出饮食建议。档案：${JSON.stringify(profile)}；记录：${JSON.stringify(nutritionLogs)}`)
 }
 
 export async function generateWorkoutAdjustment(profile: Profile, workoutLogs: unknown, feedback: string, settings?: AISettings) {
-  if (!hasAI(settings)) return { reply: 'AI 服务尚未配置，反馈已保存但不会自动改动训练计划。', volumeChangePercent: 0, reason: '等待 AI 分析' }
+  if (!hasAI(settings)) return { reply: t('AI 服务尚未配置，反馈已保存但不会自动改动训练计划。'), volumeChangePercent: 0, reason: t('等待 AI 分析') }
   return callAI(settings, `分析训练结束反馈并给出下一次计划调整。输出 {"reply":"给用户的总结","volumeChangePercent":0,"reason":"调整原因"}。档案：${JSON.stringify(profile)}；训练：${JSON.stringify(workoutLogs)}；反馈：${feedback}`)
 }
 
 export async function analyzeLiveWorkoutFeedback(profile: Profile, plan: DailyPlan, message: string, settings?: AISettings): Promise<WorkoutLiveResult> {
-  const matched = plan.exercises.find(exercise => message.includes(exercise.name) || message.includes(exercise.name.replace(/杠铃|哑铃|坐姿|绳索/g, '')))
-  if (!hasAI(settings)) return { reply: 'AI 服务尚未配置，无法自动调整训练重量和组数。' }
+  const matched = plan.exercises.find(exercise => message.includes(exercise.name) || message.includes(exercise.name.replace(/杠铃|哑铃|坐姿|绳索/g, '')) || message.toLowerCase().includes(t(exercise.name).toLowerCase()))
+  if (!hasAI(settings)) return { reply: t('AI 服务尚未配置，无法自动调整训练重量和组数。') }
   const result = await callAI(settings, `你是训练中的实时教练。先判断信息是否足够：如果缺少当前可完成次数、疼痛情况等关键数据，用 reply 追问且不要调整；信息足够再给安全的重量、组数和次数。只输出 {"reply":"","exerciseId":"可选","weight":"可选，如 45 kg","sets":3,"reps":"8-10"}。不要鼓励疼痛状态硬练。档案：${JSON.stringify(profile)}；今日计划：${JSON.stringify(plan)}；用户反馈：${message}`)
   const raw = result && typeof result === 'object' ? result as Record<string, unknown> : {}
   const exerciseId = typeof raw.exerciseId === 'string' && plan.exercises.some(exercise => exercise.id === raw.exerciseId) ? raw.exerciseId : matched?.id
-  return { reply: String(raw.reply || '请补充当前重量、完成次数和疼痛情况。'), exerciseId, weight: typeof raw.weight === 'string' ? raw.weight : undefined, sets: Number.isFinite(Number(raw.sets)) ? Number(raw.sets) : undefined, reps: typeof raw.reps === 'string' ? raw.reps : undefined }
+  return { reply: String(raw.reply || t('请补充当前重量、完成次数和疼痛情况。')), exerciseId, weight: typeof raw.weight === 'string' ? raw.weight : undefined, sets: Number.isFinite(Number(raw.sets)) ? Number(raw.sets) : undefined, reps: typeof raw.reps === 'string' ? raw.reps : undefined }
 }
 
 export async function generateWeeklyReport(profile: Profile, weeklyData: unknown, settings?: AISettings) {

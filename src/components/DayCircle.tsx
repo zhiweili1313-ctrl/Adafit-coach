@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { DayView } from '../services/schedule'
 
 /**
@@ -30,9 +31,9 @@ export function DayDot({ day }: { day: DayView }) {
 
 export function DayLegend() {
   return <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[10px] text-black/45">
-    <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-ember" />完成目标</span>
-    <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full border-2 border-ember bg-ember-soft" />完成一部分</span>
-    <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-ember" />有记录</span>
-    <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-black/25" />计划训练</span>
+    <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-ember" />{t('完成目标')}</span>
+    <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full border-2 border-ember bg-ember-soft" />{t('完成一部分')}</span>
+    <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-ember" />{t('有记录')}</span>
+    <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-black/25" />{t('计划训练')}</span>
   </div>
 }

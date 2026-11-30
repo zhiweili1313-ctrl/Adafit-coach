@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { tv } from '../i18n'
 import { Activity, Bike, Cable, Cog, Dumbbell, PersonStanding, Weight } from 'lucide-react'
 
 const tones: Record<string, string> = {
@@ -23,6 +24,6 @@ export default function ExerciseThumb({ name, muscle, equipment, image, size = 6
   return <span className={`relative grid shrink-0 place-items-center overflow-hidden rounded-2xl bg-gradient-to-br text-white ${tones[muscle] || tones.其他} ${className}`} style={{ width: size, height: size }}>
     <span className="absolute -right-3 -top-3 h-10 w-10 rounded-full bg-white/20" />
     <EquipmentIcon equipment={equipment} muscle={muscle} size={Math.round(size * .38)} />
-    <span className="absolute bottom-1 left-1.5 text-[9px] font-medium text-white/85">{muscle}</span>
+    <span className="absolute bottom-1 left-1.5 text-[9px] font-medium text-white/85">{tv(muscle)}</span>
   </span>
 }

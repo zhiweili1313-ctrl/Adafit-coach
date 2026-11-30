@@ -58,6 +58,15 @@ def main(src):
             # media file names only (no media): used when VITE_EXERCISE_MEDIA_BASE points at licensed copies
             'm': os.path.basename(x.get('image') or ''), 'g': os.path.basename(x.get('gif_url') or '')
         })
+    # English names and steps, loaded only when the app language is English
+    english = {}
+    for x in data:
+        name = ' '.join(w if w.isupper() else w[:1].upper() + w[1:] for w in x['name'].replace('в°', '°').split(' '))
+        english[x['id']] = [name, [s.strip() for s in x['instruction_steps'].get('en', []) if s.strip()]]
+    kept = {o['i'] for o in out}
+    english = {k: v for k, v in english.items() if k in kept}
+    with open(os.path.join(ROOT, 'src', 'data', 'exerciseDb.en.json'), 'w', encoding='utf-8') as f:
+        json.dump(english, f, ensure_ascii=False, separators=(',', ':'))
     dest = os.path.join(ROOT, 'src', 'data', 'exerciseDb.json')
     with open(dest, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, separators=(',', ':'))

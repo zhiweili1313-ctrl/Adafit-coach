@@ -1,3 +1,4 @@
+import { t, tv } from '../i18n'
 import type { ReactNode } from 'react'
 import { ChevronRight, X } from 'lucide-react'
 
@@ -87,7 +88,7 @@ export function ListButton({ icon, label, hint, onClick }: { icon: ReactNode; la
 
 export function Segmented<T extends string>({ options, value, onChange }: { options: T[]; value: T; onChange: (value: T) => void }) {
   return <div className="grid auto-cols-fr grid-flow-col gap-1 rounded-full bg-black/[.05] p-1">
-    {options.map(option => <button key={option} onClick={() => onChange(option)} className={`min-h-10 rounded-full px-2 text-xs font-medium transition ${value === option ? 'bg-white text-ink shadow-sm' : 'text-black/45'}`}>{option}</button>)}
+    {options.map(option => <button key={option} onClick={() => onChange(option)} className={`min-h-10 rounded-full px-2 text-xs font-medium transition ${value === option ? 'bg-white text-ink shadow-sm' : 'text-black/45'}`}>{tv(option)}</button>)}
   </div>
 }
 
@@ -95,7 +96,7 @@ export function Modal({ title, children, onClose, action }: { title: string; chi
   return <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 p-0 backdrop-blur-[2px] sm:items-center sm:p-4" onMouseDown={onClose}>
     <div className="max-h-[92dvh] w-full max-w-[min(430px,100dvw)] overflow-y-auto rounded-t-[32px] bg-paper px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:rounded-[32px]" onMouseDown={e => e.stopPropagation()}>
       <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-black/15 sm:hidden" />
-      <div className="mb-5 flex items-center justify-between gap-3"><h2 className="min-w-0 text-2xl font-normal tracking-tight">{title}</h2><div className="flex shrink-0 items-center gap-2">{action}<button onClick={onClose} aria-label="关闭" className="grid h-10 w-10 place-items-center rounded-full bg-white shadow-soft"><X size={18} /></button></div></div>
+      <div className="mb-5 flex items-center justify-between gap-3"><h2 className="min-w-0 text-2xl font-normal tracking-tight">{title}</h2><div className="flex shrink-0 items-center gap-2">{action}<button onClick={onClose} aria-label={t('关闭')} className="grid h-10 w-10 place-items-center rounded-full bg-white shadow-soft"><X size={18} /></button></div></div>
       {children}
     </div>
   </div>
@@ -108,5 +109,5 @@ export const secondaryButton = 'min-h-11 rounded-full border border-black/10 bg-
 export function Avatar({ name, src, size = 56, className = '' }: { name: string; src?: string; size?: number; className?: string }) {
   return src
     ? <img src={src} alt={name} width={size} height={size} className={`shrink-0 rounded-full object-cover ${className}`} style={{ width: size, height: size }} />
-    : <span className={`grid shrink-0 place-items-center rounded-full bg-ember font-medium text-white ${className}`} style={{ width: size, height: size, fontSize: size * .4 }}>{name.slice(0, 1) || '我'}</span>
+    : <span className={`grid shrink-0 place-items-center rounded-full bg-ember font-medium text-white ${className}`} style={{ width: size, height: size, fontSize: size * .4 }}>{name.slice(0, 1) || t('我')}</span>
 }
