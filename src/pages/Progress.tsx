@@ -1,4 +1,5 @@
 import { t } from '../i18n'
+import { lengthUnitOf, showLength, showWeight, weightUnitOf } from '../services/units'
 import { useState } from 'react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { ArrowDown, ArrowUp, CalendarDays, ChevronRight, FileText, Plus } from 'lucide-react'
@@ -38,27 +39,29 @@ export default function Progress({ data, onReport, onCalendar, onBodyMetrics }: 
   const weekScores = week.map(day => day.kind === 'today' ? todayScore : day.score)
   const recordedScores = weekScores.filter((value): value is number => value !== null)
   const weekAverage = recordedScores.length ? Math.round(recordedScores.reduce((a, b) => a + b, 0) / recordedScores.length) : 0
-  const chartData = metric === 'waist' ? waistEntries : data.weightHistory
+  const wUnit = weightUnitOf(data.profile)
+  const lUnit = lengthUnitOf(data.profile)
+  const chartData = (metric === 'waist' ? waistEntries : data.weightHistory).map(entry => ({ ...entry, weight: showWeight(entry.weight, wUnit), waist: showLength(entry.waist, lUnit) }))
 
   return <div>
     <PageHeader title={t('进度')} subtitle={t('仅显示已记录数据')} action={<IconButton title={t('查看日程')} onClick={onCalendar}><CalendarDays size={20} /></IconButton>} />
 
     <Card>
       <div className="flex items-start justify-between gap-3">
-        <div><span className="text-xs uppercase tracking-wide text-black/45">{t('体重')}</span><p className="tabular mt-1 text-[44px] font-normal leading-none tracking-tight">{last?.weight ?? data.profile.weightKg}<span className="ml-1 text-lg text-black/40">kg</span></p></div>
+        <div><span className="text-xs uppercase tracking-wide text-black/45">{t('体重')}</span><p className="tabular mt-1 text-[44px] font-normal leading-none tracking-tight">{showWeight(last?.weight ?? data.profile.weightKg, wUnit)}<span className="ml-1 text-lg text-black/40">{wUnit}</span></p></div>
         <button onClick={onBodyMetrics} className="flex min-h-9 items-center gap-1 rounded-full bg-ink px-3 text-xs font-medium text-white"><Plus size={14} /> {t('记录')}</button>
       </div>
       <div className="mt-4 grid grid-cols-[1fr_auto] items-end gap-5">
         <div className="space-y-1 text-sm">
-          <p className="flex items-center gap-1">{t('较首次')} {first && last && data.weightHistory.length > 1 ? <span className={`flex items-center gap-0.5 ${weightChange > 0 ? 'text-ember' : 'text-[#4d9a5a]'}`}>{weightChange > 0 ? '+' : ''}{weightChange.toFixed(1)} kg {weightChange > 0 ? <ArrowUp size={13} /> : <ArrowDown size={13} />}</span> : <span className="text-black/40">{t('暂无趋势')}</span>}</p>
-          <p className="text-xs text-black/45">{t('目标')} {data.profile.targetWeightKg} kg</p>
+          <p className="flex items-center gap-1">{t('较首次')} {first && last && data.weightHistory.length > 1 ? <span className={`flex items-center gap-0.5 ${weightChange > 0 ? 'text-ember' : 'text-[#4d9a5a]'}`}>{weightChange > 0 ? '+' : ''}{(wUnit === 'lb' ? weightChange * 2.20462 : weightChange).toFixed(1)} {wUnit} {weightChange > 0 ? <ArrowUp size={13} /> : <ArrowDown size={13} />}</span> : <span className="text-black/40">{t('暂无趋势')}</span>}</p>
+          <p className="text-xs text-black/45">{t('目标')} {showWeight(data.profile.targetWeightKg, wUnit)} {wUnit}</p>
         </div>
         <div className="w-32"><MiniBars values={weightBars} highlight={weightBars.length - 1} height={52} /></div>
       </div>
     </Card>
 
     <div className="mt-3 grid grid-cols-2 gap-3">
-      <Card className="!p-4"><span className="text-xs text-black/45">{t('腰围')}</span><p className="tabular mt-1 text-2xl">{lastWaist?.waist ?? '—'}<span className="ml-1 text-sm text-black/40">cm</span></p><p className="mt-1 text-xs text-black/45">{waistEntries.length > 1 ? t('较首次 {n} cm', { n: `${waistChange > 0 ? '+' : ''}${waistChange.toFixed(1)}` }) : t('点“记录”添加腰围')}</p></Card>
+      <Card className="!p-4"><span className="text-xs text-black/45">{t('腰围')}</span><p className="tabular mt-1 text-2xl">{lastWaist ? showLength(lastWaist.waist, lUnit) : '—'}<span className="ml-1 text-sm text-black/40">{lUnit}</span></p><p className="mt-1 text-xs text-black/45">{waistEntries.length > 1 ? t('较首次 {n} {u}', { n: `${waistChange > 0 ? '+' : ''}${showLength(waistChange, lUnit).toFixed(1)}`, u: lUnit }) : t('点“记录”添加腰围')}</p></Card>
       <Card onClick={onCalendar} className="!p-4"><span className="flex items-center justify-between text-xs text-black/45">{t('本周均分')} <ChevronRight size={14} /></span><p className="tabular mt-1 text-2xl">{weekAverage}<span className="ml-1 text-sm text-black/40">{t('分')}</span></p><p className="mt-1 text-xs text-black/45">{t('已记录')} {recordedScores.length} {t('天')}</p></Card>
     </div>
 

@@ -16,6 +16,8 @@ export interface DayView {
   checkin?: Checkin
   completedExercises: string[]
   completedCardio: boolean
+  /** true once the day's workout was finished with "结束并保存". */
+  workoutFinished: boolean
   /** true when the day reached its goal (history score >= 80, or today's full checklist). */
   completed: boolean
   /** true when something was actually recorded for that day. */
@@ -33,6 +35,10 @@ export function scheduleForDate(data: AppData, date: Date): ScheduleDay | null {
   const exact = data.weeklySchedule.find(day => day.date === key)
   if (exact) return exact
   if (!data.weeklySchedule.length) return null
+  // beyond the planned days, repeat the same weekday from the plan (a weekly rhythm)
+  const weekday = parseLocalDate(key).getDay()
+  const sameDay = [...data.weeklySchedule].filter(day => day.date < key).sort((a, b) => b.date.localeCompare(a.date)).find(day => parseLocalDate(day.date).getDay() === weekday)
+  if (sameDay) return { ...sameDay, date: key, weekday: localWeekday(date), status: sameDay.trainingType === 'Rest' ? 'rest' : 'upcoming' }
   const today = parseLocalDate(localDateString())
   const offset = Math.round((parseLocalDate(key).getTime() - today.getTime()) / dayMs)
   const len = data.weeklySchedule.length
@@ -57,12 +63,13 @@ export function dayView(data: AppData, date: Date): DayView {
     const calories = foods.reduce((sum, food) => sum + food.calories, 0)
     const protein = foods.reduce((sum, food) => sum + food.protein, 0)
     const score = dailyScore(calories, protein, data.checkin.waterMl, data.completedExercises.length, data.plan.exercises.length, data.checkin.sleepHours, { calories: data.plan.calorieTarget, protein: data.plan.proteinTarget, water: data.plan.waterTarget })
-    const hasRecord = foods.length > 0 || data.completedExercises.length > 0 || data.completedCardio || data.checkin.sleepHours > 0 || data.checkin.waterMl > 0
+    const hasRecord = Boolean(data.workoutFinishedAt) || foods.length > 0 || data.completedExercises.length > 0 || data.completedCardio || data.checkin.sleepHours > 0 || data.checkin.waterMl > 0
     return {
       date: key, weekday: localWeekday(date), kind, schedule, history,
       isRest: data.plan.trainingType === 'Rest',
       plan: data.plan, foods, checkin: data.checkin,
       completedExercises: data.completedExercises, completedCardio: data.completedCardio,
+      workoutFinished: Boolean(data.workoutFinishedAt),
       completed: todayGoalReached(data) || score >= 80,
       hasRecord,
       score,
@@ -74,12 +81,13 @@ export function dayView(data: AppData, date: Date): DayView {
     isRest: history.plan.trainingType === 'Rest',
     plan: history.plan, foods: history.foods, checkin: history.checkin,
     completedExercises: history.completedExercises, completedCardio: history.completedCardio,
+    workoutFinished: Boolean(history.workoutFinishedAt),
     completed: history.score >= 80, hasRecord: true, score: history.score, progress: Math.min(1, history.score / 100)
   }
   return {
     date: key, weekday: localWeekday(date), kind, schedule,
     isRest: kind === 'future' ? schedule?.trainingType === 'Rest' : false,
-    foods: [], completedExercises: [], completedCardio: false,
+    foods: [], completedExercises: [], completedCardio: false, workoutFinished: false,
     completed: false, hasRecord: false, score: null, progress: null
   }
 }

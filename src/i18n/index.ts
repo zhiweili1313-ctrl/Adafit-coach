@@ -41,6 +41,16 @@ export function t(source: string, vars?: Record<string, string | number>) {
   return text
 }
 
+/**
+ * Fill placeholders but keep the Chinese source text. Use for sentences that get saved (plan messages,
+ * reasons): they are stored in Chinese and shown with tv(), so they follow the language switch later.
+ */
+export function src(source: string, vars?: Record<string, string | number>) {
+  let text = source
+  if (vars) for (const [key, value] of Object.entries(vars)) text = text.split(`{${key}}`).join(String(value))
+  return text
+}
+
 const CJK = /[一-鿿]/
 
 /** Dictionary keys with {placeholders}, compiled to regexes so saved Chinese sentences can be re-translated. */
@@ -63,8 +73,17 @@ function translateSaved(text: string, depth = 0): string {
   if (!trimmed || !CJK.test(trimmed)) return text
   if (en[trimmed]) return en[trimmed]
   if (depth > 3) return text
+  // several sentences: translate each one, so a loose template can't swallow the whole text
+  const sentences = trimmed.split(/(?<=。)\s*(?=\S)/)
+  if (sentences.length > 1) {
+    const translated = sentences.map(part => translateSaved(part, depth + 1))
+    if (translated.some((part, index) => part !== sentences[index])) return translated.join(' ')
+  }
+  // sentence splitting drops the final 。, so also try the template with it put back
+  const withStop = /[。；]$/.test(trimmed) ? trimmed : `${trimmed}。`
+  if (en[withStop]) return en[withStop]
   for (const { regex, names, key } of compiledTemplates()) {
-    const match = trimmed.match(regex)
+    const match = trimmed.match(regex) || withStop.match(regex)
     if (!match) continue
     let out = en[key]
     names.forEach((name, index) => { out = out.split(`{${name}}`).join(translateSaved(match[index + 1], depth + 1)) })

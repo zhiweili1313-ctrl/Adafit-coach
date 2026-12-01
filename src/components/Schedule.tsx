@@ -1,7 +1,7 @@
 import { t, tv } from '../i18n'
 import { useMemo, useRef, useState } from 'react'
 import type { ReactNode, TouchEvent } from 'react'
-import { Activity, CalendarDays, ChevronLeft, ChevronRight, Droplets, Dumbbell, Moon, Plus, Sparkles, Sun, Utensils, X } from 'lucide-react'
+import { Activity, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Droplets, Dumbbell, Moon, Plus, Sparkles, Sun, Utensils, X } from 'lucide-react'
 import type { AppData } from '../types'
 import { addLocalMonths, formatLocalDate, localDateString, parseLocalDate, startOfLocalMonth } from '../services/dateUtils'
 import { dayView, shortTrainingLabel, weekDates, weekIndexOf, weekStarts, type DayView } from '../services/schedule'
@@ -95,8 +95,8 @@ export default function Schedule({ data, initialDate, loading, onRegenerate, onC
 }
 
 function subLabel(view: DayView) {
-  if (view.kind === 'today') return view.completed ? t('已达成') : view.score ? t('{n}分', { n: view.score }) : t('今天')
-  if (view.kind === 'past') return view.completed ? t('已达成') : view.score !== null ? t('{n}分', { n: view.score }) : t('无记录')
+  if (view.kind === 'today') return view.completed ? t('已达成') : view.workoutFinished ? t('已训练') : view.score ? t('{n}分', { n: view.score }) : t('今天')
+  if (view.kind === 'past') return view.completed ? t('已达成') : view.workoutFinished ? t('已训练') : view.score !== null ? t('{n}分', { n: view.score }) : t('无记录')
   return view.isRest ? t('休息') : t(shortTrainingLabel(view.schedule?.trainingType))
 }
 
@@ -114,7 +114,7 @@ function DaySummary({ day, onCheckin, onAddMeal, onOpenWorkout, onWater, water }
   return <section className="mt-1 rounded-[26px] bg-white p-5 shadow-soft">
     <div className="flex items-start justify-between gap-3"><div className="min-w-0"><small className="text-black/45">{formatLocalDate(parseLocalDate(day.date), { month: 'long', day: 'numeric', weekday: 'long' })}</small><h3 className="mt-0.5 truncate text-xl font-normal">{focus}</h3></div>{status}</div>
     <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-      <Stat label="力量" value={day.kind === 'past' && !plan ? '—' : plan ? `${day.completedExercises.length}/${plan.exercises.length}` : day.schedule && !day.isRest ? t('{n}分钟', { n: day.schedule.duration }) : '—'} />
+      <Stat label="力量" value={day.workoutFinished ? t('已完成') : day.kind === 'past' && !plan ? '—' : plan ? `${day.completedExercises.length}/${plan.exercises.length}` : day.schedule && !day.isRest ? t('{n}分钟', { n: day.schedule.duration }) : '—'} />
       <Stat label="有氧" value={day.kind === 'past' && !plan ? '—' : plan ? (plan.cardio.enabled ? (day.completedCardio ? t('已完成') : t('{n}分钟', { n: plan.cardio.duration })) : t('无')) : day.schedule?.cardioMinutes ? t('{n}分钟', { n: day.schedule.cardioMinutes }) : t('无')} />
       <Stat label="评分" value={score !== null ? String(score) : '—'} />
     </div>
@@ -172,11 +172,14 @@ function Timeline({ data, day, onAddMeal, onOpenWorkout, onCheckin }: { data: Ap
   } else if (plan || day.schedule) {
     const done = plan ? day.completedExercises.length : 0
     const total = plan?.exercises.length ?? 0
-    const pill = plan && total > 0 && done >= total ? <StatusPill tone="done">{t('已完成')}</StatusPill>
+    const pill = day.workoutFinished || (plan && total > 0 && done >= total) ? <StatusPill tone="done">{t('已完成')}</StatusPill>
       : day.kind === 'past' ? <StatusPill tone={done > 0 ? 'planned' : 'warn'}>{done > 0 ? t('完成 {d}/{t}', { d: done, t: total }) : t('未训练')}</StatusPill>
       : isToday && done > 0 ? <StatusPill tone="planned">{t('进行中')} {done}/{total}</StatusPill>
       : <StatusPill tone="planned">{t('已安排')}</StatusPill>
-    rows.push(<Row key="train" time="训练"><SlotCard icon={<Dumbbell size={17} />} title={tv(trainingTitle)} subtitle={trainingMeta} pill={pill} onClick={isToday ? onOpenWorkout : undefined} /></Row>)
+    const preview = day.kind === 'future' ? day.schedule?.exercises ?? [] : []
+    rows.push(<Row key="train" time="训练">{day.kind === 'future'
+      ? <FutureWorkout title={tv(trainingTitle)} subtitle={trainingMeta} exercises={preview} pill={pill} />
+      : <SlotCard icon={<Dumbbell size={17} />} title={tv(trainingTitle)} subtitle={trainingMeta} pill={pill} onClick={isToday ? onOpenWorkout : undefined} />}</Row>)
   }
 
   const cardioMinutes = plan ? (plan.cardio.enabled ? plan.cardio.duration : 0) : day.schedule?.cardioMinutes || 0
@@ -192,6 +195,21 @@ function Timeline({ data, day, onAddMeal, onOpenWorkout, onCheckin }: { data: Ap
   rows.push(<Row key="sleep" time={data.profile.sleepTime || '睡前'} sub="入睡"><div className="flex min-h-12 items-center gap-2 px-1 text-xs text-black/40"><Moon size={14} /> {t('目标入睡时间')}</div></Row>)
 
   return <div className="mt-5 space-y-3">{rows.filter(Boolean)}</div>
+}
+
+/** Upcoming training day: tap to see the planned exercises (fine-tuned on the day after its check-in). */
+function FutureWorkout({ title, subtitle, exercises, pill }: { title: string; subtitle: string; exercises: { name: string; sets: number; reps: string }[]; pill: ReactNode }) {
+  const [open, setOpen] = useState(true)
+  return <div className="rounded-[22px] bg-white p-4 shadow-soft">
+    <button onClick={() => setOpen(value => !value)} className="flex w-full items-start gap-3 text-left">
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-paper"><Dumbbell size={17} /></span>
+      <span className="min-w-0 flex-1"><strong className="block truncate font-medium">{title}</strong><small className="block truncate text-black/45">{subtitle}</small></span>
+      <ChevronDown size={16} className={`mt-1 shrink-0 text-black/30 transition ${open ? 'rotate-180' : ''}`} />
+    </button>
+    {open && (exercises.length ? <ol className="mt-3 space-y-1.5 border-t border-black/[.05] pt-3">{exercises.map((exercise, index) => <li key={`${exercise.name}-${index}`} className="flex items-center gap-2 text-sm"><span className="tabular w-4 shrink-0 text-xs text-black/35">{index + 1}</span><span className="min-w-0 flex-1 truncate">{tv(exercise.name)}</span><span className="tabular shrink-0 text-xs text-black/45">{exercise.sets} × {exercise.reps}</span></li>)}</ol>
+      : <p className="mt-3 border-t border-black/[.05] pt-3 text-xs text-black/40">{t('点右上角 ✦ 让 AI 安排未来 7 天的具体动作')}</p>)}
+    <div className="mt-3 flex items-center justify-between gap-2">{pill}<small className="text-[11px] text-black/35">{t('当天会按状态微调')}</small></div>
+  </div>
 }
 
 function Row({ time, sub, children }: { time: string; sub?: string; children: ReactNode }) {

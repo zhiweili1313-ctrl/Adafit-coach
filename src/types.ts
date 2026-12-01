@@ -33,6 +33,13 @@ export interface Profile {
   calorieTarget: number
   proteinTarget: number
   waterTarget: number
+  /** Display units chosen in onboarding. Body data is always stored in kg / cm. */
+  weightUnit?: 'kg' | 'lb'
+  heightUnit?: 'cm' | 'ftin'
+  carbsTarget?: number
+  fatTarget?: number
+  /** Why these targets were chosen (written by the AI from the questionnaire). */
+  targetNote?: string
 }
 
 export interface Checkin {
@@ -119,6 +126,8 @@ export interface ScheduleDay {
   duration: number
   cardioMinutes: number
   status: 'today' | 'upcoming' | 'completed' | 'rest'
+  /** Planned exercises for that day (preview; the day's own plan is fine-tuned after its check-in). */
+  exercises?: { name: string; sets: number; reps: string }[]
 }
 
 export interface NutritionPlan {
@@ -150,6 +159,9 @@ export interface DailyHistoryEntry {
   plan: DailyPlan
   score: number
   exerciseLogs?: Record<string, ExerciseLog>
+  /** Time the workout was finished with "结束并保存". */
+  workoutFinishedAt?: string
+  workoutFeedback?: string
 }
 
 export interface AppData {
@@ -160,6 +172,9 @@ export interface AppData {
   completedCardio: boolean
   /** Actual weight / reps / RPE typed in during today's workout, keyed by exercise id. */
   exerciseLogs?: Record<string, ExerciseLog>
+  /** Set when today's workout was finished and saved (cleared at midnight roll-over). */
+  workoutFinishedAt?: string
+  workoutFeedback?: string
   favoriteExercises: string[]
   plan: DailyPlan
   onboarded: boolean

@@ -4,8 +4,8 @@ import type { ReactNode } from 'react'
 import { Bot, Camera, Cloud, Download, Image as ImageIcon, LogOut, RefreshCw, Save, Search, Upload } from 'lucide-react'
 import type { AppData, Checkin, DailyHistoryEntry, Exercise, FoodLog, NutritionPlan, Tab } from './types'
 import { cloudCacheKey, exportData, getActiveUsername, loadData, loginLocalUser, logoutLocalUser, registerLocalUser, saveData } from './services/storage'
-import { calculateTargets, generateRulePlan } from './services/ruleEngine'
-import { analyzeLiveWorkoutFeedback, estimateFoodFromImage, estimateFoodNutrition, generateDailyPlan, generatePersonalizedNutritionPlan, generateSevenDaySchedule, generateWorkoutAdjustment, processCoachMessage, testAIConnection, type AISettings } from './services/aiCoachService'
+import { generateRulePlan } from './services/ruleEngine'
+import { analyzeLiveWorkoutFeedback, estimateFoodFromImage, estimateFoodNutrition, generateDailyPlan, generatePersonalTargets, generatePersonalizedNutritionPlan, generateSevenDaySchedule, generateWorkoutAdjustment, processCoachMessage, testAIConnection, type AISettings } from './services/aiCoachService'
 import { supabaseEnabled } from './services/supabase'
 import { supabase } from './services/supabase'
 import { loadAllCloudData, saveCloudData, saveProfile, saveNutritionLog, saveDailyCheckin, saveBodyMetricsEntry, saveWorkoutSession, saveWeeklyReport, saveCoachMessage, signInWithPassword, signOut, signUpWithPassword } from './services/cloudSync'
@@ -21,10 +21,15 @@ import { Avatar, Card, fieldClass, Modal, primaryButton, secondaryButton, Segmen
 import { squareImage } from './services/image'
 import AccountGate from './components/AccountGate'
 import Schedule from './components/Schedule'
+import WorkoutDone from './components/WorkoutDone'
+import { scheduleForDate } from './services/schedule'
+import { PickerRow, Wheel, WheelGroup, range } from './components/Wheel'
+import { HeightWheel, WeightWheel } from './components/BodyWheels'
+import { fmtHeight, fmtWeight, heightUnitOf, lengthUnitOf, loadStep, showLength, storeLength, weightUnitOf } from './services/units'
 import ExerciseThumb from './components/ExerciseThumb'
 import { mediaAttribution, mediaFor, photoCredit } from './data/exerciseDb'
 
-type ModalName = 'checkin' | 'coach' | 'settings' | 'food' | 'detail' | 'replace' | 'report' | 'calendar' | 'finishWorkout' | 'nutritionPlan' | 'body' | null
+type ModalName = 'checkin' | 'coach' | 'settings' | 'food' | 'detail' | 'replace' | 'report' | 'calendar' | 'finishWorkout' | 'workoutDone' | 'nutritionPlan' | 'body' | null
 
 const emptyCheckin = (duration = 60): Checkin => ({
   sleepHours: 0,
@@ -62,7 +67,8 @@ function dailyHistoryEntry(data: AppData, date: string): DailyHistoryEntry {
     completedCardio: data.completedCardio,
     plan: data.plan,
     score,
-    exerciseLogs: data.exerciseLogs || {}
+    exerciseLogs: data.exerciseLogs || {},
+    ...(data.workoutFinishedAt ? { workoutFinishedAt: data.workoutFinishedAt, workoutFeedback: data.workoutFeedback } : {})
   }
 }
 
@@ -72,7 +78,7 @@ function rollDataToToday(data: AppData, today = localDateString()): AppData {
 
   const previousDate = data.todayDate || today
   const currentHistory = data.dailyHistory || []
-  const hasDailyWork = data.completedExercises.length > 0 || Object.keys(data.exerciseLogs || {}).length > 0 || data.completedCardio || data.foods.some(food => (food.loggedDate || previousDate) === previousDate) || data.checkin.sleepHours > 0 || data.checkin.waterMl > 0
+  const hasDailyWork = Boolean(data.workoutFinishedAt) || data.completedExercises.length > 0 || Object.keys(data.exerciseLogs || {}).length > 0 || data.completedCardio || data.foods.some(food => (food.loggedDate || previousDate) === previousDate) || data.checkin.sleepHours > 0 || data.checkin.waterMl > 0
   const history = hasDailyWork
     ? [dailyHistoryEntry(data, previousDate), ...currentHistory.filter(day => day.date !== previousDate)].slice(0, 370)
     : currentHistory
@@ -85,6 +91,8 @@ function rollDataToToday(data: AppData, today = localDateString()): AppData {
     completedExercises: [],
     completedCardio: false,
     exerciseLogs: {},
+    workoutFinishedAt: undefined,
+    workoutFeedback: undefined,
     dailyHistory: history
   }
 }
@@ -107,11 +115,12 @@ function syncTodaySchedule(schedule: AppData['weeklySchedule'], plan: AppData['p
     focus: plan.focus,
     duration: plan.duration,
     cardioMinutes: plan.cardio.enabled ? plan.cardio.duration : 0,
-    status: plan.trainingType === 'Rest' ? 'rest' as const : 'today' as const
+    status: plan.trainingType === 'Rest' ? 'rest' as const : 'today' as const,
+    exercises: plan.exercises.map(exercise => ({ name: exercise.name, sets: exercise.sets, reps: exercise.reps }))
   }
 
   return schedule.length
-    ? [todayEntry, ...schedule.filter(day => day.date !== today).slice(0, 6)]
+    ? [todayEntry, ...schedule.filter(day => day.date > today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6)]
     : [todayEntry]
 }
 
@@ -217,19 +226,22 @@ export default function App() {
   if (supabaseEnabled && !cloudUser) return <AccountGate cloudEnabled onLogin={async (account, password) => { const user = await signInWithPassword(account, password); if (user) { const merged = await loadAllCloudData(user.id); const base = loadData(cloudCacheKey(user.id)); setData(merged ? mergeCloudData(base, merged) : rollDataToToday(base)); localReady.current = true; cloudReady.current = true; setCloudUser({ id: user.id, email: user.email }) } }} onRegister={async (account, password, name) => { const result = await signUpWithPassword(account, password, name); if (!result.session || !result.user) throw new Error('注册成功，请先到邮箱完成验证，再返回登录'); localReady.current = true; cloudReady.current = true; setCloudUser({ id: result.user.id, email: result.user.email }); setData(current => ({ ...current, profile: { ...current.profile, name } })) }} />
   if (!supabaseEnabled && !localUsername) return <AccountGate cloudEnabled={false} onLogin={async (account, password) => { const active = await loginLocalUser(account, password); setLocalUsername(active); setData(loadData(active)) }} onRegister={async (account, password, name) => { const active = await registerLocalUser(account, password, name); setLocalUsername(active); setData(loadData(active)) }} />
 
-  if (!data.onboarded) return <Onboarding profile={data.profile} onComplete={async profile => {
+  if (!data.onboarded) return <Onboarding profile={data.profile} onTargets={profile => generatePersonalTargets(profile, ai)} onComplete={async profile => {
     const todayStr = localDateString()
     const checkin = { ...data.checkin, availableMinutes: profile.sessionDuration }
-    update({ profile, checkin, onboarded: true, todayDate: todayStr, lastDailyPromptDate: todayStr })
+    // show a plan built from the user's own numbers right away; the AI version replaces it when ready
+    const ruleSchedule = await generateSevenDaySchedule(profile, checkin, {})
+    const rulePlan = generateRulePlan(profile, { ...checkin, sleepHours: 7, fatigue: 2, motivation: '可以练' }, ruleSchedule[0]?.trainingType)
+    update({ profile, checkin, plan: rulePlan, weeklySchedule: syncTodaySchedule(ruleSchedule, rulePlan, todayStr), weightHistory: data.weightHistory.length ? data.weightHistory : [{ date: todayStr, weight: profile.weightKg, waist: 0 }], completedExercises: [], completedCardio: false, exerciseLogs: {}, onboarded: true, todayDate: todayStr, lastDailyPromptDate: todayStr })
     if (cloudUser) {
       saveProfile(cloudUser.id, profile).catch(() => {})
       saveBodyMetricsEntry(cloudUser.id, todayStr, profile.weightKg).catch(() => {})
     }
     try {
-      const plan = await generateDailyPlan(profile, {}, checkin, '根据首次问卷生成初始训练、营养和饮水计划', ai)
-      const weeklySchedule = await generateSevenDaySchedule(profile, checkin, {}, ai)
-      update({ profile, checkin, plan, weeklySchedule, onboarded: true, todayDate: todayStr, lastDailyPromptDate: todayStr })
-    } catch { update({ profile, checkin, onboarded: true, todayDate: todayStr, lastDailyPromptDate: todayStr }) }
+      const schedule = await generateSevenDaySchedule(profile, checkin, {}, ai)
+      const plan = await generateDailyPlan(profile, {}, checkin, '根据首次问卷生成初始训练、营养和饮水计划，严格使用问卷里的数据', ai, schedule[0]?.trainingType)
+      setData(current => ({ ...current, plan, weeklySchedule: syncTodaySchedule(schedule, plan, todayStr) }))
+    } catch { /* keep the rule-based plan */ }
   }} />
 
   const saveCheckinAndGenerate = async (checkin: AppData['checkin']) => {
@@ -237,12 +249,15 @@ export default function App() {
     const todayStr = localDateString()
     if (cloudUser) saveDailyCheckin(cloudUser.id, checkin, todayStr).catch(() => {})
     try {
-      const plan = await generateDailyPlan(data.profile, { foods: data.foods, weights: data.weightHistory, previousPlan: data.plan }, checkin, '根据我刚更新的今日状态重新生成今天的训练和有氧计划', ai)
-      const weeklySchedule = syncTodaySchedule(await generateSevenDaySchedule(data.profile, checkin, { foods: data.foods, weights: data.weightHistory }, ai), plan, todayStr)
+      const plan = await generateDailyPlan(data.profile, { foods: data.foods, weights: data.weightHistory, previousPlan: data.plan }, checkin, '根据我刚更新的今日状态重新生成今天的训练和有氧计划', ai, scheduleForDate(data, new Date())?.trainingType)
+      // keep the calendar stable day to day; only plan a new week when fewer than 3 days are left
+      const ahead = new Date(); ahead.setDate(ahead.getDate() + 3)
+      const needsNewWeek = !data.weeklySchedule.some(day => day.date >= localDateString(ahead))
+      const weeklySchedule = syncTodaySchedule(needsNewWeek ? await generateSevenDaySchedule(data.profile, checkin, { foods: data.foods, weights: data.weightHistory }, ai) : data.weeklySchedule, plan, todayStr)
       update({ checkin, plan, weeklySchedule, completedExercises: [], completedCardio: false, exerciseLogs: {}, todayDate: todayStr, lastDailyPromptDate: todayStr, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: t('今日状态更新'), change: `${plan.trainingType} / ${plan.intensity} / 有氧${plan.cardio.duration}分钟` }] })
       setModal(null)
     } catch (error) {
-      const fallbackPlan = generateRulePlan(data.profile, checkin)
+      const fallbackPlan = generateRulePlan(data.profile, checkin, scheduleForDate(data, new Date())?.trainingType)
       update({ checkin, plan: fallbackPlan, weeklySchedule: syncTodaySchedule(data.weeklySchedule, fallbackPlan, todayStr), completedExercises: [], completedCardio: false, exerciseLogs: {}, todayDate: todayStr, lastDailyPromptDate: todayStr, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: t('今日状态更新（规则兜底）'), change: `${fallbackPlan.trainingType} / ${fallbackPlan.intensity} / ${fallbackPlan.duration}分钟` }] })
       setCoachReply(t('AI 暂时不可用，已先按今日状态生成保底计划：{e}', { e: error instanceof Error ? error.message : t('未知错误') }))
       setModal(null)
@@ -300,11 +315,12 @@ export default function App() {
         update({ plan: { ...data.plan, exercises }, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: message, change: result.reply }] })
       }
       return result.reply
-    }} onFinish={() => setModal('finishWorkout')} onLowerWeight={exercise => {
+    }} onFinish={() => setModal(data.workoutFinishedAt ? 'workoutDone' : 'finishWorkout')} onLowerWeight={exercise => {
       const current = Number.parseFloat(exercise.weight) || 0
-      const next = Math.max(0, current - (exercise.equipment === '哑铃' ? 2 : 5))
-      const exercises = data.plan.exercises.map(item => item.id === exercise.id ? { ...item, weight: `${next} kg` } : item)
-      update({ plan: { ...data.plan, exercises }, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: t('{name} 当前重量无法完成', { name: tv(exercise.name) }), change: t('建议重量从 {a} 降到 {b} kg', { a: exercise.weight, b: next }) }] })
+      const unit = /lb/i.test(exercise.weight) ? 'lb' : /kg/i.test(exercise.weight) ? 'kg' : weightUnitOf(data.profile)
+      const next = Math.max(0, current - loadStep(unit, /哑铃|dumbbell/i.test(exercise.equipment)))
+      const exercises = data.plan.exercises.map(item => item.id === exercise.id ? { ...item, weight: `${next} ${unit}` } : item)
+      update({ plan: { ...data.plan, exercises }, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: t('{name} 当前重量无法完成', { name: tv(exercise.name) }), change: t('建议重量从 {a} 降到 {b}', { a: exercise.weight, b: `${next} ${unit}` }) }] })
     }} onReplace={exercise => { setSelected(exercise); setModal('replace') }} onDetail={exercise => { setSelected(exercise); setModal('detail') }} onLogChange={(id, log) => setData(current => ({ ...current, exerciseLogs: { ...(current.exerciseLogs || {}), [id]: log } }))} />
     if (tab === 'nutrition') return <Nutrition data={data} onAdd={meal => openFood(meal)} onEdit={food => { setSelectedFood(food); setFoodMeal(undefined); setBackToCalendar(false); setModal('food') }} onDelete={id => update({ foods: data.foods.filter(f => f.id !== id) })} onWaterChange={waterMl => update({ checkin: { ...data.checkin, waterMl } })} onNutritionPlan={async () => { setNutritionPlan(null); setModal('nutritionPlan'); setLoading(true); const today = localDateString(); const result = await generatePersonalizedNutritionPlan(data.profile, data.checkin, data.plan, data.foods.filter(food => (food.loggedDate || today) === today), ai); setNutritionPlan(result); setLoading(false) }} />
     if (tab === 'progress') return <Progress data={data} onReport={() => setModal('report')} onCalendar={() => openCalendar()} onBodyMetrics={() => setModal('body')} />
@@ -313,7 +329,7 @@ export default function App() {
 
   const importFile = async (file?: File) => {
     if (!file) return
-    try { const parsed = JSON.parse(await file.text()); setData({ ...data, ...parsed }); alert('数据导入成功') } catch { alert('JSON 文件无效') }
+    try { const parsed = JSON.parse(await file.text()); setData({ ...data, ...parsed }); alert(t('数据导入成功')) } catch { alert(t('JSON 文件无效')) }
   }
 
   return <div className="min-h-dvh overflow-x-hidden bg-[#e4e7ea]">
@@ -336,10 +352,15 @@ export default function App() {
         <span className="min-w-0 flex-1"><strong className="block truncate font-medium">{data.profile.name}</strong><small className="block text-black/45">{tv(data.profile.goalType)} · {data.profile.goalWeeks} {t('周')}</small>
           <span className="mt-2 flex gap-2"><button onClick={() => avatarRef.current?.click()} className="min-h-8 rounded-full bg-paper px-3 text-xs">{t('更换头像')}</button>{data.profile.avatar && <button onClick={() => { const profile = { ...data.profile, avatar: undefined }; update({ profile }); if (cloudUser) saveProfile(cloudUser.id, profile).catch(() => {}) }} className="min-h-8 rounded-full px-3 text-xs text-black/45">{t('移除')}</button>}</span>
         </span>
-        <input ref={avatarRef} type="file" accept="image/*" className="hidden" onChange={async event => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; try { const avatar = await squareImage(file); const profile = { ...data.profile, avatar }; update({ profile }); if (cloudUser) saveProfile(cloudUser.id, profile).catch(() => {}) } catch { alert('图片读取失败，请换一张试试') } }} />
+        <input ref={avatarRef} type="file" accept="image/*" className="hidden" onChange={async event => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; try { const avatar = await squareImage(file); const profile = { ...data.profile, avatar }; update({ profile }); if (cloudUser) saveProfile(cloudUser.id, profile).catch(() => {}) } catch { alert(t('图片读取失败，请换一张试试')) } }} />
       </div>
       <label className="block text-sm font-medium">{t('姓名')}<input className={fieldClass} value={data.profile.name} onChange={e => update({ profile: { ...data.profile, name: e.target.value } })} /></label>
-      <div className="mt-4 grid grid-cols-2 gap-3"><label className="text-sm font-medium">{t('当前体重')}<input type="number" className={fieldClass} value={data.profile.weightKg || ''} onFocus={event => event.currentTarget.select()} onChange={e => { const val = +e.target.value; const today = localDateString(); const i = data.weightHistory.findIndex(w => w.date === today); update({ profile: { ...data.profile, weightKg: val }, weightHistory: i >= 0 ? data.weightHistory.map((w, idx) => idx === i ? { ...w, weight: val } : w) : [...data.weightHistory, { date: today, weight: val, waist: 0 }] }) }} onBlur={e => { if (cloudUser) { const val = +e.target.value; if (val > 0) saveBodyMetricsEntry(cloudUser.id, localDateString(), val).catch(() => {}) } }} /></label><label className="text-sm font-medium">{t('目标体重')}<input type="number" className={fieldClass} value={data.profile.targetWeightKg || ''} onFocus={event => event.currentTarget.select()} onChange={e => update({ profile: { ...data.profile, targetWeightKg: +e.target.value } })} /></label></div>
+      <SettingsBody data={data} onChange={(profile, weightChanged) => {
+        const today = localDateString()
+        const i = data.weightHistory.findIndex(w => w.date === today)
+        update(weightChanged ? { profile, weightHistory: i >= 0 ? data.weightHistory.map((w, idx) => idx === i ? { ...w, weight: profile.weightKg } : w) : [...data.weightHistory, { date: today, weight: profile.weightKg, waist: 0 }] } : { profile })
+        if (cloudUser) { saveProfile(cloudUser.id, profile).catch(() => {}); if (weightChanged) saveBodyMetricsEntry(cloudUser.id, today, profile.weightKg).catch(() => {}) }
+      }} />
       {!publicUserMode && <><h3 className="mb-3 mt-6 font-medium">{t('AI 接入')}</h3>
       <Segmented options={['None','DeepSeek','OpenAI','Qwen'] as AISettings['provider'][]} value={ai.provider} onChange={provider => setAi({ ...ai, provider, model: provider === 'OpenAI' ? 'gpt-4.1-mini' : provider === 'Qwen' ? 'qwen-vl-plus' : 'deepseek-chat' })} />
       <label className="mt-3 block text-sm font-medium">API Key<input type="password" className={fieldClass} value={ai.apiKey} onChange={e => setAi({ ...ai, apiKey: e.target.value })} placeholder={t('仅保存在当前设备')} /></label>
@@ -357,21 +378,21 @@ export default function App() {
         }} className={`${secondaryButton} flex items-center justify-center gap-2 disabled:opacity-40`}><RefreshCw size={17} className={loading ? 'animate-spin' : ''} /> {t('测试连接')}</button>
         <button onClick={() => { localStorage.setItem('fit-ai-settings', JSON.stringify(ai)); setAiTestStatus('AI 设置已保存') }} className={`${primaryButton} flex items-center justify-center gap-2`}><Save size={17} /> {t('保存设置')}</button>
       </div>
-      {aiTestStatus && <p className={`mt-2 rounded-xl p-3 text-xs ${aiTestStatus.startsWith(t('连接成功')) || aiTestStatus === t('AI 设置已保存') ? 'bg-green-50 text-green-700' : aiTestStatus === t('正在连接...') ? 'bg-mist text-mist-ink' : 'bg-red-50 text-red-700'}`}>{aiTestStatus}</p>}
+      {aiTestStatus && <p className={`mt-2 rounded-xl p-3 text-xs ${aiTestStatus.startsWith(t('连接成功')) || aiTestStatus === t('AI 设置已保存') ? 'bg-green-50 text-green-700' : aiTestStatus === t('正在连接...') ? 'bg-mist text-mist-ink' : 'bg-red-50 text-red-700'}`}>{tv(aiTestStatus)}</p>}
       </>}
       <h3 className="mb-3 mt-6 font-medium">{t('语言')}</h3>
       <Segmented options={['中文', 'English']} value={lang === 'en' ? 'English' : '中文'} onChange={value => setLang(value === 'English' ? 'en' : 'zh')} />
       <p className="mt-2 text-xs leading-5 text-black/45">{t('切换后界面和 AI 助手的回复都会使用该语言；已保存的历史记录保持原文。')}</p>
       <h3 className="mb-3 mt-6 font-medium">{t('数据与账号')}</h3>
       <div className="rounded-2xl bg-white px-4">
-        <div className="flex min-h-14 w-full items-center gap-3 border-b border-black/6 text-sm font-medium"><Cloud size={18} />{cloudUser ? `${syncStatus} · ${cloudUser.email || ''}` : supabaseEnabled ? t('Supabase 已配置，登录后同步') : t('当前为本地演示模式')}</div>
+        <div className="flex min-h-14 w-full items-center gap-3 border-b border-black/6 text-sm font-medium"><Cloud size={18} />{cloudUser ? `${tv(syncStatus)} · ${cloudUser.email || ''}` : supabaseEnabled ? t('Supabase 已配置，登录后同步') : t('当前为本地演示模式')}</div>
         {cloudUser && <button onClick={async () => { await signOut(); cloudReady.current = false; localReady.current = false; setCloudUser(null); setData(loadData('')); setModal(null) }} className="flex min-h-14 w-full items-center gap-3 border-b border-black/6 text-sm font-medium"><LogOut size={18} />{t('退出账号')}</button>}
         <button onClick={() => exportData(data)} className="flex min-h-14 w-full items-center gap-3 border-b border-black/6 text-sm font-medium"><Download size={18} />{t('导出 JSON')}</button>
         <button onClick={() => importRef.current?.click()} className="flex min-h-14 w-full items-center gap-3 text-sm font-medium"><Upload size={18} />{t('导入 JSON')}</button>
         <input ref={importRef} type="file" accept=".json,application/json" className="hidden" onChange={e => importFile(e.target.files?.[0])} />
       </div>
       {!supabaseEnabled && <button onClick={() => { logoutLocalUser(); setLocalUsername(''); setModal(null) }} className={`${secondaryButton} mt-3 flex w-full items-center justify-center gap-2`}><LogOut size={17} /> {t('退出本地账号')}</button>}
-      <button onClick={() => { const targets = calculateTargets(data.profile); const profile = { ...data.profile, calorieTarget: targets.calories, proteinTarget: targets.protein, waterTarget: targets.water }; update({ profile, plan: generateRulePlan(profile, data.checkin) }); alert('目标与计划已重新计算') }} className={`${secondaryButton} mt-4 flex w-full items-center justify-center gap-2`}><RefreshCw size={17} /> {t('重新计算计划')}</button>
+      <button disabled={loading} onClick={async () => { setLoading(true); try { const targets = await generatePersonalTargets(data.profile, ai); const profile = { ...data.profile, calorieTarget: targets.calories, proteinTarget: targets.protein, carbsTarget: targets.carbs, fatTarget: targets.fat, waterTarget: targets.water, targetNote: targets.note }; update({ profile, plan: { ...data.plan, calorieTarget: targets.calories, proteinTarget: targets.protein, waterTarget: targets.water } }); if (cloudUser) saveProfile(cloudUser.id, profile).catch(() => {}); alert(`${t('目标与计划已重新计算')}\n${targets.calories} kcal · ${t('蛋白质')} ${targets.protein}g\n${targets.note}`) } finally { setLoading(false) } }} className={`${secondaryButton} mt-4 flex w-full items-center justify-center gap-2`}><RefreshCw size={17} className={loading ? 'animate-spin' : ''} /> {t('按最新资料重新计算目标')}</button>
     </Modal>}
     {modal === 'detail' && selected && <Modal title={tv(selected.name)} onClose={() => setModal(null)}>
       <ExerciseMedia exercise={selected} />
@@ -382,25 +403,30 @@ export default function App() {
       {selected.alternatives.length > 0 && <><h3 className="mb-2 mt-5 font-medium">{t('替代动作')}</h3><p className="text-sm leading-6 text-black/60">{selected.alternatives.map(tv).join(t('、'))}</p></>}
       {selected.id.startsWith('db-') && <p className="mt-6 text-[11px] leading-5 text-black/35">{t('动作文字资料来自开源数据集 exercises-dataset（MIT 许可）。')}</p>}
     </Modal>}
-    {modal === 'replace' && selected && <Modal title={t('替换动作')} onClose={() => setModal(null)}><p className="mb-4 text-sm text-black/50">{t('替换 {name}，优先同肌群、低风险和已有器械。', { name: tv(selected.name) })}</p>{selected.alternatives.map((name,i) => <button key={name} onClick={() => { const replacement = { ...selected, id: `${selected.id}-alt-${i}`, name, risk: '低' }; update({ plan: { ...data.plan, exercises: data.plan.exercises.map(e => e.id === selected.id ? replacement : e) } }); setModal(null) }} className="mb-2 flex min-h-14 w-full items-center justify-between rounded-2xl bg-white px-4 text-left text-sm font-medium"><span>{tv(name)}</span><small className="text-black/35">{i === 0 ? '首选' : '可用'}</small></button>)}</Modal>}
+    {modal === 'replace' && selected && <Modal title={t('替换动作')} onClose={() => setModal(null)}><p className="mb-4 text-sm text-black/50">{t('替换 {name}，优先同肌群、低风险和已有器械。', { name: tv(selected.name) })}</p>{selected.alternatives.map((name,i) => <button key={name} onClick={() => { const replacement = { ...selected, id: `${selected.id}-alt-${i}`, name, risk: '低' }; update({ plan: { ...data.plan, exercises: data.plan.exercises.map(e => e.id === selected.id ? replacement : e) } }); setModal(null) }} className="mb-2 flex min-h-14 w-full items-center justify-between rounded-2xl bg-white px-4 text-left text-sm font-medium"><span>{tv(name)}</span><small className="text-black/35">{i === 0 ? t('首选') : t('可用')}</small></button>)}</Modal>}
     {modal === 'report' && <ReportModal data={data} cloudUserId={cloudUser?.id} onClose={() => setModal(null)} />}
     {modal === 'nutritionPlan' && <Modal title={t('今日饮食计划')} onClose={() => setModal(null)}>{loading || !nutritionPlan ? <div className="grid min-h-48 place-items-center text-center text-sm text-black/45"><div><RefreshCw className="mx-auto mb-3 animate-spin" />{t('AI 正在结合你的目标生成')}</div></div> : <div><Card className="!bg-ink text-white"><small className="font-medium text-lime">{t('目标身材')}</small><h3 className="mt-2 text-lg font-medium">{data.profile.desiredResult}</h3><p className="mt-2 text-sm leading-6 text-white/65">{nutritionPlan.summary}</p></Card><div className="mt-4 space-y-2">{nutritionPlan.meals.map(meal => <Card key={tv(meal.meal)}><div className="flex items-center justify-between gap-3"><strong>{tv(meal.meal)}</strong><span className="text-right text-xs font-medium text-cobalt">{meal.targetCalories} kcal · {meal.targetProtein}{t('g 蛋白')}</span></div><p className="mt-2 text-sm leading-6 text-black/55">{meal.suggestion}</p></Card>)}</div><Card className="mt-4 !bg-mist"><strong className="text-sm text-cobalt">{t('今日注意')}</strong>{nutritionPlan.tips.map(tip => <p key={tv(tip)} className="mt-2 text-sm text-black/60">· {tv(tip)}</p>)}</Card></div>}</Modal>}
     {modal === 'calendar' && <Schedule data={data} initialDate={calendarDate} loading={loading} onClose={() => setModal(null)} onAddMeal={meal => openFood(meal, true)} onOpenWorkout={() => { setModal(null); setTab('workout') }} onCheckin={() => setModal('checkin')} onWater={() => update({ checkin: { ...data.checkin, waterMl: data.checkin.waterMl + 250 } })} onRegenerate={async () => { setLoading(true); try { const weeklySchedule = await generateSevenDaySchedule(data.profile, data.checkin, { foodCount: data.foods.length, latestWeight: data.weightHistory[data.weightHistory.length - 1] }, ai); update({ weeklySchedule }) } catch (error) { setCoachReply(error instanceof Error ? error.message : t('AI 日历生成失败')) } finally { setLoading(false) } }} />}
-    {modal === 'finishWorkout' && <FinishWorkoutModal loading={loading} onClose={() => setModal(null)} onSave={async feedback => {
+    {modal === 'finishWorkout' && <FinishWorkoutModal onClose={() => setModal(null)} onSave={feedback => {
+      // save right away; the AI review runs afterwards and only adds a note
+      const finishedAt = localDateTimeString()
+      const todayStr = localDateString()
+      update({ workoutFinishedAt: finishedAt, workoutFeedback: feedback, weeklySchedule: data.weeklySchedule.map(day => day.date === todayStr ? { ...day, status: 'completed' as const } : day) })
+      if (cloudUser) saveWorkoutSession(cloudUser.id, { sessionDate: todayStr, status: 'completed', plan: data.plan, completedExercises: data.completedExercises, completedCardio: data.completedCardio, feedback }).catch(() => {})
+      setCoachReply('')
+      setModal('workoutDone')
       setLoading(true)
-      try {
-        const result = await generateWorkoutAdjustment(data.profile, { plan: data.plan, completedExercises: data.completedExercises, loggedSets: data.exerciseLogs || {} }, feedback, ai) as { reply?: string; volumeChangePercent?: number; reason?: string }
-        const volumeChange = Number(result.volumeChangePercent) || 0
-        update({ plan: { ...data.plan, volumeChange }, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: result.reason || feedback, change: result.reply || t('下次训练量调整 {n}%', { n: volumeChange }) }] })
-        if (cloudUser) {
-          const todayStr = localDateString()
-          saveWorkoutSession(cloudUser.id, { sessionDate: todayStr, status: 'completed', plan: data.plan, completedExercises: data.completedExercises, completedCardio: data.completedCardio, feedback }).catch(() => {})
-        }
-        setCoachReply(result.reply || t('训练已保存，后续计划已根据反馈更新。'))
-        setModal(null)
-      } catch (error) { setCoachReply(error instanceof Error ? error.message : t('反馈分析失败')); setModal(null) }
-      finally { setLoading(false) }
+      generateWorkoutAdjustment(data.profile, { plan: data.plan, completedExercises: data.completedExercises, loggedSets: data.exerciseLogs || {} }, feedback || t('没有填写感受'), ai)
+        .then(raw => {
+          const result = raw as { reply?: string; volumeChangePercent?: number; reason?: string }
+          const volumeChange = Number(result.volumeChangePercent) || 0
+          setData(current => ({ ...current, plan: { ...current.plan, volumeChange }, adjustmentLogs: [...current.adjustmentLogs, { date: localDateTimeString(), reason: result.reason || feedback || t('训练完成'), change: result.reply || t('下次训练量调整 {n}%', { n: volumeChange }) }] }))
+          setCoachReply(result.reply || '')
+        })
+        .catch(() => setCoachReply(''))
+        .finally(() => setLoading(false))
     }} />}
+    {modal === 'workoutDone' && <WorkoutDone data={data} coachNote={coachReply} loading={loading} onClose={() => setModal(null)} onCalendar={() => openCalendar(localDateString())} onHome={() => { setModal(null); setTab('home') }} onReopen={() => { update({ workoutFinishedAt: undefined }); setModal(null) }} />}
   </div>
 }
 
@@ -529,15 +555,21 @@ function PhotoFoodModal({ ai, initialFood, defaultMeal, onSave, onClose }: { ai:
     <label className="block text-sm font-medium">{t('食物或餐品名称')}<div className="mt-1 flex gap-2"><input autoFocus className={`${fieldClass} !mt-0 min-w-0 flex-1`} value={food.name} onChange={e => setFood({ ...food, name: e.target.value })} placeholder={t('例如：米饭、鸡蛋、青菜、牛肉')} /><button disabled={isBusy || !food.name.trim()} onClick={findWithAI} className="flex min-h-12 shrink-0 items-center gap-2 rounded-2xl bg-cobalt px-3 text-xs font-medium text-white disabled:opacity-40">{finding ? <RefreshCw size={16} className="animate-spin" /> : <Search size={16} />} {t('AI 查找')}</button></div></label>
     <label className="block text-sm font-medium">{t('份量')}<input className={fieldClass} value={food.amount} onChange={e => setFood({ ...food, amount: e.target.value })} placeholder={t('例如：1 碗，约 450g')} /></label>
     <div className="grid grid-cols-2 gap-3">{([['calories',t('热量 kcal')],['protein',t('蛋白质 g')],['carbs',t('碳水 g')],['fat',t('脂肪 g')]] as const).map(([key, label]) => <label key={key} className="text-sm font-medium">{label}<input inputMode="decimal" className={fieldClass} value={food[key]} onFocus={event => event.currentTarget.select()} onChange={event => setFood({ ...food, [key]: event.target.value.replace(/[^0-9.]/g, '') })} placeholder="0" /></label>)}</div>
-    {status && <p className={`rounded-2xl p-3 text-xs leading-5 ${food.estimated ? 'bg-mist text-mist-ink' : 'bg-amber-50 text-amber-800'}`}>{status}</p>}
+    {status && <p className={`rounded-2xl p-3 text-xs leading-5 ${food.estimated ? 'bg-mist text-mist-ink' : 'bg-amber-50 text-amber-800'}`}>{tv(status)}</p>}
     <label className="flex items-center justify-between rounded-2xl bg-white p-4 text-sm font-medium">{t('外食')}<input type="checkbox" checked={food.ateOut} onChange={e => setFood({ ...food, ateOut: e.target.checked })} /></label>
     <button disabled={!food.name || isBusy} onClick={() => onSave({ id: initialFood?.id || crypto.randomUUID(), loggedDate: initialFood?.loggedDate || localDateString(), name: food.name, meal: food.meal, amount: food.amount, calories: numeric(food.calories), protein: numeric(food.protein), carbs: numeric(food.carbs), fat: numeric(food.fat), ateOut: food.ateOut, estimated: food.estimated, sourceNote: food.sourceNote })} className={`${primaryButton} flex w-full items-center justify-center gap-2`}>{photoFinding && <ImageIcon size={17} />}{t('保存记录')}</button>
   </div></Modal>
 }
 
-function FinishWorkoutModal({ loading, onSave, onClose }: { loading: boolean; onSave: (feedback: string) => void; onClose: () => void }) {
+function FinishWorkoutModal({ onSave, onClose }: { onSave: (feedback: string) => void; onClose: () => void }) {
   const [feedback, setFeedback] = useState('')
-  return <Modal title={t('结束训练')} onClose={onClose}><p className="text-sm leading-6 text-black/50">{t('训练已完成。补充实际感受后，AI 会分析并更新下一次训练计划。')}</p><textarea autoFocus className={`${fieldClass} mt-4 min-h-32 py-3`} value={feedback} onChange={event => setFeedback(event.target.value)} placeholder={t('哪些动作太重、没感觉或不舒服？整体难度如何？下次是否想加重量？')} /><div className="mt-3 flex flex-wrap gap-2">{[t('整体刚好'),t('强度太高'),t('有动作没感觉'),t('下次想加重量')].map(text => <button key={text} onClick={() => setFeedback(current => `${current}${current ? '；' : ''}${text}`)} className="rounded-full bg-white px-3 py-2 text-xs font-medium">{text}</button>)}</div><button disabled={loading || !feedback.trim()} onClick={() => onSave(feedback)} className={`${primaryButton} mt-4 flex w-full items-center justify-center gap-2`}>{loading && <RefreshCw size={17} className="animate-spin" />}{loading ? t('AI 正在分析') : t('保存并更新后续计划')}</button></Modal>
+  const chips = [t('整体刚好'), t('强度太高'), t('有动作没感觉'), t('下次想加重量')]
+  return <Modal title={t('结束训练')} onClose={onClose}>
+    <p className="text-sm leading-6 text-black/50">{t('训练会立刻保存。可以补一句感受，AI 会据此调整下一次训练（可不填）。')}</p>
+    <div className="mt-4 flex flex-wrap gap-2">{chips.map(text => { const on = feedback.split('；').includes(text); return <button key={text} onClick={() => setFeedback(current => on ? current.split('；').filter(item => item !== text).join('；') : `${current}${current ? '；' : ''}${text}`)} className={`min-h-9 rounded-full px-3.5 text-xs font-medium ${on ? 'bg-ink text-white' : 'bg-white'}`}>{on ? '✓ ' : ''}{text}</button> })}</div>
+    <textarea className={`${fieldClass} mt-3 min-h-24 py-3`} value={feedback} onChange={event => setFeedback(event.target.value)} placeholder={t('哪些动作太重、没感觉或不舒服？整体难度如何？下次是否想加重量？')} />
+    <button onClick={() => onSave(feedback.trim())} className={`${primaryButton} mt-4 w-full`}>{t('保存训练')}</button>
+  </Modal>
 }
 
 function ReportModal({ data, cloudUserId, onClose }: { data: AppData; cloudUserId?: string; onClose: () => void }) {
@@ -564,22 +596,46 @@ function mealForHour(hour = new Date().getHours()) {
   return '加餐'
 }
 
+const waistCm = range(50, 160, 0.5)
+const waistIn = range(20, 63, 0.5)
+
 function BodyMetricsModal({ data, onSave, onClose }: { data: AppData; onSave: (weight: number, waist: number) => void; onClose: () => void }) {
   const today = localDateString()
   const existing = data.weightHistory.find(entry => entry.date === today)
   const lastWaist = [...data.weightHistory].reverse().find(entry => entry.waist > 0)?.waist
-  const [weight, setWeight] = useState(String(existing?.weight || data.profile.weightKg || ''))
-  const [waist, setWaist] = useState(existing?.waist ? String(existing.waist) : '')
-  const weightValue = Number(weight)
-  const waistValue = waist.trim() === '' ? 0 : Number(waist)
-  const waistValid = waist.trim() === '' || (waistValue > 30 && waistValue < 300)
+  const [weight, setWeight] = useState(existing?.weight || data.profile.weightKg || 60)
+  const [waist, setWaist] = useState(existing?.waist || 0)
+  const [open, setOpen] = useState<'weight' | 'waist' | null>('weight')
+  const wUnit = weightUnitOf(data.profile)
+  const lUnit = lengthUnitOf(data.profile)
   return <Modal title={t('记录身体数据')} onClose={onClose}><div className="space-y-4">
     <p className="text-sm leading-6 text-black/50">{t('保存为今天（')}{today}{t('）的记录，同一天重复保存会覆盖。')}</p>
-    <label className="block text-sm font-medium">{t('体重 kg')}<input inputMode="decimal" autoFocus className={fieldClass} value={weight} onFocus={event => event.currentTarget.select()} onChange={event => setWeight(event.target.value.replace(/[^0-9.]/g, ''))} placeholder={t('例如 72.5')} /></label>
-    <label className="block text-sm font-medium">{t('腰围 cm（可选）')}<input inputMode="decimal" className={fieldClass} value={waist} onChange={event => setWaist(event.target.value.replace(/[^0-9.]/g, ''))} placeholder={lastWaist ? t('上次 {n}', { n: lastWaist }) : t('例如 80')} /></label>
-    {!waistValid && <p className="text-xs text-ember">{t('腰围格式不正确，请输入 30–300 之间的数字')}</p>}
-    <button disabled={!(weightValue > 20 && weightValue < 400) || !waistValid} onClick={() => onSave(weightValue, waistValue)} className={`${primaryButton} w-full`}>{t('保存')}</button>
+    <div className="overflow-hidden rounded-[22px] bg-white shadow-soft">
+      <PickerRow label={t('体重')} display={fmtWeight(weight, wUnit)} open={open === 'weight'} onToggle={() => setOpen(open === 'weight' ? null : 'weight')}><WeightWheel kg={weight} unit={wUnit} onChange={setWeight} /></PickerRow>
+      <PickerRow label={t('腰围（可选）')} display={waist ? `${showLength(waist, lUnit)} ${lUnit}` : t('不记录')} open={open === 'waist'} onToggle={() => { if (!waist) setWaist(lastWaist || (data.profile.gender === '女' ? 72 : 82)); setOpen(open === 'waist' ? null : 'waist') }}>
+        <WheelGroup><Wheel items={lUnit === 'in' ? waistIn : waistCm} value={showLength(waist || lastWaist || 80, lUnit)} onChange={value => setWaist(storeLength(value, lUnit))} className="w-28" ariaLabel={t('腰围')} /><span className="z-10 flex items-center pr-2 text-sm text-black/45">{lUnit}</span></WheelGroup>
+        {waist > 0 && <button onClick={() => { setWaist(0); setOpen(null) }} className="mt-2 w-full text-center text-xs text-black/45">{t('不记录腰围')}</button>}
+      </PickerRow>
+    </div>
+    <button onClick={() => onSave(weight, waist)} className={`${primaryButton} w-full`}>{t('保存')}</button>
   </div></Modal>
+}
+
+/** Settings: units plus body numbers on wheels (stored in kg / cm). */
+function SettingsBody({ data, onChange }: { data: AppData; onChange: (profile: AppData['profile'], weightChanged: boolean) => void }) {
+  const [open, setOpen] = useState<string | null>(null)
+  const profile = data.profile
+  const wUnit = weightUnitOf(profile)
+  const hUnit = heightUnitOf(profile)
+  const toggle = (key: string) => setOpen(current => current === key ? null : key)
+  return <div className="mt-4 space-y-3">
+    <div><div className="mb-2 text-sm font-medium">{t('常用单位')}</div><Segmented options={['公制 kg · cm', '英制 lb · ft']} value={wUnit === 'kg' ? '公制 kg · cm' : '英制 lb · ft'} onChange={value => { const metric = value.startsWith('公制'); onChange({ ...profile, weightUnit: metric ? 'kg' : 'lb', heightUnit: metric ? 'cm' : 'ftin' }, false) }} /></div>
+    <div className="overflow-hidden rounded-[22px] bg-white shadow-soft">
+      <PickerRow label={t('身高')} display={fmtHeight(profile.heightCm, hUnit)} open={open === 'height'} onToggle={() => toggle('height')}><HeightWheel cm={profile.heightCm} unit={hUnit} onChange={cm => onChange({ ...profile, heightCm: cm }, false)} /></PickerRow>
+      <PickerRow label={t('当前体重')} display={fmtWeight(profile.weightKg, wUnit)} open={open === 'weight'} onToggle={() => toggle('weight')}><WeightWheel kg={profile.weightKg} unit={wUnit} onChange={kg => onChange({ ...profile, weightKg: kg }, true)} /></PickerRow>
+      <PickerRow label={t('目标体重')} display={fmtWeight(profile.targetWeightKg, wUnit)} open={open === 'target'} onToggle={() => toggle('target')}><WeightWheel kg={profile.targetWeightKg} unit={wUnit} onChange={kg => onChange({ ...profile, targetWeightKg: kg }, false)} /></PickerRow>
+    </div>
+  </div>
 }
 
 /** Exercise demo: licensed GIF, or public-domain start/end photos shown alternately, or the drawn tile. */
