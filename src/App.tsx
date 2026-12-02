@@ -23,6 +23,7 @@ import AccountGate from './components/AccountGate'
 import Schedule from './components/Schedule'
 import WorkoutDone from './components/WorkoutDone'
 import { scheduleForDate } from './services/schedule'
+import { applyLoadMemory, progressFromToday } from './services/progression'
 import { PickerRow, Wheel, WheelGroup, range } from './components/Wheel'
 import { HeightWheel, WeightWheel } from './components/BodyWheels'
 import { fmtHeight, fmtWeight, heightUnitOf, lengthUnitOf, loadStep, showLength, storeLength, weightUnitOf } from './services/units'
@@ -249,7 +250,7 @@ export default function App() {
     const todayStr = localDateString()
     if (cloudUser) saveDailyCheckin(cloudUser.id, checkin, todayStr).catch(() => {})
     try {
-      const plan = await generateDailyPlan(data.profile, { foods: data.foods, weights: data.weightHistory, previousPlan: data.plan }, checkin, '根据我刚更新的今日状态重新生成今天的训练和有氧计划', ai, scheduleForDate(data, new Date())?.trainingType)
+      const plan = applyLoadMemory(await generateDailyPlan(data.profile, { foods: data.foods, weights: data.weightHistory, previousPlan: data.plan, recentLoads: data.loadMemory }, checkin, '根据我刚更新的今日状态重新生成今天的训练和有氧计划，recentLoads 是用户最近实际完成的重量和下次建议重量', ai, scheduleForDate(data, new Date())?.trainingType), data.loadMemory)
       // keep the calendar stable day to day; only plan a new week when fewer than 3 days are left
       const ahead = new Date(); ahead.setDate(ahead.getDate() + 3)
       const needsNewWeek = !data.weeklySchedule.some(day => day.date >= localDateString(ahead))
@@ -257,7 +258,7 @@ export default function App() {
       update({ checkin, plan, weeklySchedule, completedExercises: [], completedCardio: false, exerciseLogs: {}, todayDate: todayStr, lastDailyPromptDate: todayStr, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: t('今日状态更新'), change: `${plan.trainingType} / ${plan.intensity} / 有氧${plan.cardio.duration}分钟` }] })
       setModal(null)
     } catch (error) {
-      const fallbackPlan = generateRulePlan(data.profile, checkin, scheduleForDate(data, new Date())?.trainingType)
+      const fallbackPlan = applyLoadMemory(generateRulePlan(data.profile, checkin, scheduleForDate(data, new Date())?.trainingType), data.loadMemory)
       update({ checkin, plan: fallbackPlan, weeklySchedule: syncTodaySchedule(data.weeklySchedule, fallbackPlan, todayStr), completedExercises: [], completedCardio: false, exerciseLogs: {}, todayDate: todayStr, lastDailyPromptDate: todayStr, adjustmentLogs: [...data.adjustmentLogs, { date: localDateTimeString(), reason: t('今日状态更新（规则兜底）'), change: `${fallbackPlan.trainingType} / ${fallbackPlan.intensity} / ${fallbackPlan.duration}分钟` }] })
       setCoachReply(t('AI 暂时不可用，已先按今日状态生成保底计划：{e}', { e: error instanceof Error ? error.message : t('未知错误') }))
       setModal(null)
@@ -411,7 +412,8 @@ export default function App() {
       // save right away; the AI review runs afterwards and only adds a note
       const finishedAt = localDateTimeString()
       const todayStr = localDateString()
-      update({ workoutFinishedAt: finishedAt, workoutFeedback: feedback, weeklySchedule: data.weeklySchedule.map(day => day.date === todayStr ? { ...day, status: 'completed' as const } : day) })
+      const learned = progressFromToday(data, weightUnitOf(data.profile), todayStr)
+      update({ workoutFinishedAt: finishedAt, workoutFeedback: feedback, loadMemory: { ...(data.loadMemory || {}), ...learned }, weeklySchedule: data.weeklySchedule.map(day => day.date === todayStr ? { ...day, status: 'completed' as const } : day) })
       if (cloudUser) saveWorkoutSession(cloudUser.id, { sessionDate: todayStr, status: 'completed', plan: data.plan, completedExercises: data.completedExercises, completedCardio: data.completedCardio, feedback }).catch(() => {})
       setCoachReply('')
       setModal('workoutDone')

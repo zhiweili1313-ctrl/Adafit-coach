@@ -4,6 +4,7 @@ import type { AppData } from '../types'
 import { localDateString, parseLocalDate } from '../services/dateUtils'
 import { scheduleForDate } from '../services/schedule'
 import { weightUnitOf } from '../services/units'
+import { nextLoad } from '../services/progression'
 
 /**
  * Full-screen summary shown after "结束并保存": what was done today, what is left of today's plan,
@@ -20,6 +21,7 @@ export default function WorkoutDone({ data, coachNote, loading, onClose, onCalen
     const top = Math.max(0, ...sets.map(set => Number.parseFloat(set.weight) || 0))
     return { exercise, sets: sets.length, volume, top, done: data.completedExercises.includes(exercise.id) }
   })
+  const changes = plan.exercises.map(exercise => ({ exercise, record: nextLoad(exercise, logs[exercise.id], unit, today) })).filter(item => item.record)
   const setsLogged = rows.reduce((sum, row) => sum + row.sets, 0)
   const volume = Math.round(rows.reduce((sum, row) => sum + row.volume, 0))
   const foods = data.foods.filter(food => (food.loggedDate || today) === today)
@@ -58,6 +60,12 @@ export default function WorkoutDone({ data, coachNote, loading, onClose, onCalen
         </div>)}
       </section>}
 
+      {changes.length > 0 && <section className="mt-3 rounded-[22px] bg-white p-4 shadow-soft">
+        <strong className="text-sm">{t('下次建议重量')}</strong>
+        <div className="mt-2 space-y-1.5">{changes.map(({ exercise, record }) => <p key={exercise.id} className="flex items-center justify-between gap-2 text-sm"><span className="min-w-0 truncate">{tv(exercise.name)}</span><span className="tabular shrink-0 text-xs"><span className="text-black/40">{record!.top} → </span><b className={`font-medium ${record!.next > record!.top ? 'text-ember' : ''}`}>{record!.next} {unit}</b> <span className="text-black/40">{record!.next > record!.top ? t('加重') : record!.next < record!.top ? t('减轻') : t('保持')}</span></span></p>)}</div>
+        <p className="mt-2 text-[11px] leading-4 text-black/40">{t('按你今天每组完成的次数和 RPE 自动调整')}</p>
+      </section>}
+
       <section className="mt-3 rounded-[22px] bg-mist p-4">
         <strong className="flex items-center gap-1.5 text-sm text-mist-ink"><Sparkles size={15} />{t('教练点评')}</strong>
         <p className="mt-1.5 text-sm leading-6 text-black/65">{loading ? <span className="flex items-center gap-2 text-black/45"><RefreshCw size={14} className="animate-spin" />{t('AI 正在根据你的记录调整下一次训练…')}</span> : coachNote || t('训练已保存。下次训练会参考今天记录的重量和次数。')}</p>
@@ -68,7 +76,7 @@ export default function WorkoutDone({ data, coachNote, loading, onClose, onCalen
         <div className="mt-2 space-y-1.5">{remaining.map(item => <p key={item.label} className={`flex items-center gap-2 text-sm ${item.done ? 'text-black/40' : ''}`}>{item.done ? <Check size={15} className="text-ember" /> : <Circle size={15} className="text-black/25" />}{item.label}</p>)}</div>
       </section>
 
-      {next && <p className="mt-3 px-1 text-xs text-black/45">{t('明天')}：{next.trainingType === 'Rest' ? t('休息日') : `${next.trainingType} · ${tv(next.focus)}`}</p>}
+      {next && <p className="mt-3 px-1 text-xs text-black/45">{t('明天')}{t('：')}{next.trainingType === 'Rest' ? t('休息日') : `${next.trainingType} · ${tv(next.focus)}`}</p>}
 
       <div className="mt-auto grid grid-cols-2 gap-2 pt-6">
         <button onClick={onCalendar} className="flex min-h-12 items-center justify-center gap-2 rounded-full bg-white text-sm font-medium shadow-soft"><CalendarDays size={17} />{t('查看日程')}</button>

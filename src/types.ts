@@ -176,6 +176,8 @@ export interface AppData {
   workoutFinishedAt?: string
   workoutFeedback?: string
   favoriteExercises: string[]
+  /** Last lifted and next suggested weight per exercise name, learned from logged sets. */
+  loadMemory?: Record<string, { top: number; next: number; unit: 'kg' | 'lb'; date: string }>
   plan: DailyPlan
   onboarded: boolean
   todayDate: string
