@@ -10,6 +10,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .scrollbar-none { scrollbar-width: none; }
 .scrollbar-none::-webkit-scrollbar { display: none; }
 input[type="range"] { min-height: 28px; accent-color: #141414; }
+/* effort slider: filled track up to the thumb in the current tone */
+.effort-range { -webkit-appearance: none; appearance: none; height: 36px; background: transparent; cursor: pointer; }
+.effort-range::-webkit-slider-runnable-track { height: 10px; border-radius: 999px; background: linear-gradient(to right, var(--tone) var(--fill), rgba(0,0,0,.07) var(--fill)); }
+.effort-range::-moz-range-track { height: 10px; border-radius: 999px; background: linear-gradient(to right, var(--tone) var(--fill), rgba(0,0,0,.07) var(--fill)); }
+.effort-range::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: -10px; border-radius: 50%; background: #fff; border: 3px solid var(--tone); box-shadow: 0 3px 10px rgba(0,0,0,.18); }
+.effort-range::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 3px solid var(--tone); box-shadow: 0 3px 10px rgba(0,0,0,.18); }
 .tabular { font-variant-numeric: tabular-nums; }
 .orb { background: radial-gradient(circle at 50% 60%, #ff6a2b 0%, #ff7a3d 34%, rgba(196, 170, 255, .55) 58%, rgba(214, 200, 255, 0) 74%); filter: blur(2px); }
 @media (max-width: 350px) {

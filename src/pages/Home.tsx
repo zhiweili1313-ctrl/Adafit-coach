@@ -22,15 +22,15 @@ export default function Home({ data, onTab, onCheckin, onSettings, onCalendar }:
   const date = formatLocalDate(new Date(), { month: 'long', day: 'numeric', weekday: 'long' })
   const greeting = greetingForHour()
   const minimumTasks = [
-    { label: t('蛋白质至少 {n}g', { n: Math.max(100, data.plan.proteinTarget - 20) }), done: totals.protein >= Math.max(100, data.plan.proteinTarget - 20) },
+    { label: t('蛋白质至少 {n}g', { n: Math.round(data.plan.proteinTarget * 0.85 / 5) * 5 }), done: totals.protein >= Math.round(data.plan.proteinTarget * 0.85 / 5) * 5 },
     { label: t('饮水至少 {n}ml', { n: Math.min(2000, data.plan.waterTarget) }), done: data.checkin.waterMl >= Math.min(2000, data.plan.waterTarget) },
-    { label: data.plan.trainingType === 'Rest' ? t('完成今日状态记录') : t('至少完成 1 个训练动作'), done: data.plan.trainingType === 'Rest' ? data.checkin.sleepHours > 0 : data.completedExercises.length > 0 }
+    { label: data.plan.trainingType === 'Rest' ? t('完成今日状态记录') : t('至少完成 1 个训练动作'), done: data.plan.trainingType === 'Rest' ? data.checkin.sleepHours > 0 : data.completedExercises.length > 0 || Boolean(data.workoutFinishedAt) }
   ]
   const regularTasks = [
     { label: t('热量控制在 {n} kcal 左右', { n: data.plan.calorieTarget }), done: totals.calories > 0 && Math.abs(totals.calories - data.plan.calorieTarget) <= 150 },
     { label: t('蛋白质达到 {n}g', { n: data.plan.proteinTarget }), done: totals.protein >= data.plan.proteinTarget },
     { label: t('饮水达到 {n}ml', { n: data.plan.waterTarget }), done: data.checkin.waterMl >= data.plan.waterTarget },
-    { label: t('完成全部力量动作'), done: data.plan.exercises.length > 0 && data.completedExercises.length >= data.plan.exercises.length },
+    { label: t('完成全部力量动作'), done: Boolean(data.workoutFinishedAt) || (data.plan.exercises.length > 0 && data.completedExercises.length >= data.plan.exercises.length) },
     ...(data.plan.cardio.enabled ? [{ label: t('完成 {n} 分钟{type}', { n: data.plan.cardio.duration, type: tv(data.plan.cardio.type) }), done: data.completedCardio }] : [])
   ]
   const minimumDone = minimumTasks.every(task => task.done)
@@ -79,7 +79,7 @@ export default function Home({ data, onTab, onCheckin, onSettings, onCalendar }:
         </div>
         <button onClick={() => setShowReason(value => !value)} className="mt-3 block w-full text-left"><p className={`text-sm leading-6 text-black/65 ${showReason ? '' : 'line-clamp-2'}`}>{tv(data.plan.coachMessage)}</p>{showReason ? <p className="mt-1.5 text-xs leading-5 text-black/40">{t('调整依据：')}{tv(data.plan.reason)}</p> : <span className="text-xs text-black/35">{t('展开调整依据')}</span>}</button>
         <div className="mt-4 flex gap-2">
-          <button onClick={() => onTab('workout')} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-ink font-medium text-white active:scale-[.98]">{t('开始训练')} <ArrowRight size={17} /></button>
+          <button onClick={() => onTab('workout')} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-ink font-medium text-white active:scale-[.98]">{data.workoutFinishedAt ? t('查看训练') : data.workoutStartedAt ? t('继续训练') : t('开始训练')} <ArrowRight size={17} /></button>
           <button onClick={onCheckin} className="flex min-h-12 items-center gap-1.5 rounded-full bg-white px-4 text-sm shadow-soft active:scale-[.98]"><Moon size={15} /> {checkedIn ? t('状态') : t('自评')}</button>
         </div>
       </div>

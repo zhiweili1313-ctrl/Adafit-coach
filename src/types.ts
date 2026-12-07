@@ -33,6 +33,13 @@ export interface Profile {
   calorieTarget: number
   proteinTarget: number
   waterTarget: number
+  /** Display units chosen in onboarding. Body data is always stored in kg / cm. */
+  weightUnit?: 'kg' | 'lb'
+  heightUnit?: 'cm' | 'ftin'
+  carbsTarget?: number
+  fatTarget?: number
+  /** Why these targets were chosen (written by the AI from the questionnaire). */
+  targetNote?: string
 }
 
 export interface Checkin {
@@ -119,6 +126,8 @@ export interface ScheduleDay {
   duration: number
   cardioMinutes: number
   status: 'today' | 'upcoming' | 'completed' | 'rest'
+  /** Planned exercises for that day (preview; the day's own plan is fine-tuned after its check-in). */
+  exercises?: { name: string; sets: number; reps: string }[]
 }
 
 export interface NutritionPlan {
@@ -130,6 +139,9 @@ export interface NutritionPlan {
 export interface SetLog {
   reps: string
   weight: string
+  /** Set timer: when this set was finished (epoch ms) and how long it took. */
+  doneAt?: number
+  durationMs?: number
 }
 
 export interface ExerciseLog {
@@ -141,6 +153,17 @@ export interface ExerciseLog {
   sets?: SetLog[]
 }
 
+/** How the user rated a finished workout (the Whoop-style check-out). */
+export interface WorkoutStatus {
+  /** Perceived effort 0-10. */
+  effort: number
+  /** Chinese source text, shown with tv(). */
+  feel: string
+  sore: string[]
+  note?: string
+  durationMs?: number
+}
+
 export interface DailyHistoryEntry {
   date: string
   checkin: Checkin
@@ -150,6 +173,13 @@ export interface DailyHistoryEntry {
   plan: DailyPlan
   score: number
   exerciseLogs?: Record<string, ExerciseLog>
+  /** Time the workout was finished with "结束并保存". */
+  workoutFinishedAt?: string
+  workoutFeedback?: string
+  /** Workout timer (epoch ms): first Start, and End workout. */
+  workoutStartedAt?: number
+  workoutEndedAt?: number
+  workoutStatus?: WorkoutStatus
 }
 
 export interface AppData {
@@ -160,7 +190,20 @@ export interface AppData {
   completedCardio: boolean
   /** Actual weight / reps / RPE typed in during today's workout, keyed by exercise id. */
   exerciseLogs?: Record<string, ExerciseLog>
+  /** Set when today's workout was finished and saved (cleared at midnight roll-over). */
+  workoutFinishedAt?: string
+  workoutFeedback?: string
+  /** Workout timer (epoch ms): first Start, and End workout. */
+  workoutStartedAt?: number
+  workoutEndedAt?: number
+  workoutStatus?: WorkoutStatus
+  /** Live session state: a set running, or the rest after one (since = epoch ms). */
+  workoutPhase?: { kind: 'set' | 'rest'; exerciseId: string; set: number; since: number }
+  /** Exercise the user opened during the session; the next set comes from it. */
+  workoutFocus?: string
   favoriteExercises: string[]
+  /** Last lifted and next suggested weight per exercise name, learned from logged sets. */
+  loadMemory?: Record<string, { top: number; next: number; unit: 'kg' | 'lb'; date: string }>
   plan: DailyPlan
   onboarded: boolean
   todayDate: string

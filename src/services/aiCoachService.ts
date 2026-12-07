@@ -1,8 +1,10 @@
 import type { Checkin, DailyPlan, Exercise, FoodLog, NutritionPlan, Profile, ScheduleDay } from '../types'
-import { generateRulePlan } from './ruleEngine'
+import { calculateTargets, clampTargets, generateRulePlan, type Targets } from './ruleEngine'
+import { exercises as builtInExercises } from '../data/exercises'
+import { fmtWeight, weightUnitOf } from './units'
 import { supabase } from './supabase'
 import { localDateString, localWeekday } from './dateUtils'
-import { getLang, t } from '../i18n'
+import { getLang, src, t } from '../i18n'
 
 /** Appended to every prompt: reply in the app language while keeping enum values the code relies on. */
 const languageRule = () => getLang() === 'en'
@@ -68,13 +70,22 @@ async function callAI(settings: AISettings | undefined, prompt: string, image?: 
   try { return JSON.parse(clean) } catch { throw new Error(t('AI 返回的不是有效 JSON，请重试')) }
 }
 
+/** Everything the questionnaire collected, so the AI plans for this person instead of an average one. */
 const compactProfile = (profile: Profile) => ({
   gender: profile.gender, age: profile.age, heightCm: profile.heightCm, weightKg: profile.weightKg,
   targetWeightKg: profile.targetWeightKg, goalType: profile.goalType, physiqueGoal: profile.desiredResult,
-  goalWeeks: profile.goalWeeks, trainingLevel: profile.trainingLevel, weeklyTrainingDays: profile.weeklyTrainingDays,
-  sessionDuration: profile.sessionDuration, dietaryPreference: profile.dietaryPreference,
-  dislikedFoods: profile.dislikedFoods, injuryNotes: profile.injuryNotes
+  goalWeeks: profile.goalWeeks, wantsFastResults: profile.quickResult, trainingLevel: profile.trainingLevel,
+  weeklyTrainingDays: profile.weeklyTrainingDays, sessionDuration: profile.sessionDuration,
+  trainingLocation: profile.trainingLocation, equipment: profile.equipment, dislikedExercises: profile.dislikedExercises,
+  injuryNotes: profile.injuryNotes, sleepTime: profile.sleepTime, wakeTime: profile.wakeTime, workStress: profile.workStress,
+  dailySteps: profile.dailySteps, regularDiet: profile.regularDiet, eatsOutOften: profile.eatsOutOften,
+  dietaryPreference: profile.dietaryPreference, dislikedFoods: profile.dislikedFoods,
+  dailyTargets: { calories: profile.calorieTarget, protein: profile.proteinTarget, carbs: profile.carbsTarget, fat: profile.fatTarget, waterMl: profile.waterTarget },
+  gymWeightUnit: weightUnitOf(profile)
 })
+
+/** Rules shared by every plan prompt: the plan must follow this user's numbers, not a template. */
+const personalRules = (profile: Profile) => `严格个性化要求：1) 热量、蛋白质、饮水以档案 dailyTargets 为基准（它们由用户的性别、年龄、身高、体重、步数、训练量和目标算出），训练日最多上调 10%，休息日可下调 5-10%，不得给出与档案无关的通用数值。2) 动作必须匹配训练地点「${profile.trainingLocation}」和可用器械、训练经验「${profile.trainingLevel}」，避开不适部位和不喜欢的动作。3) 每个动作给出具体组数、次数和建议重量，重量按用户体重、性别和经验估算，单位统一用 ${weightUnitOf(profile)}（如 "40 ${weightUnitOf(profile)}"），自重动作写"自重"。4) coachMessage 和 reason 要提到用户自己的数据（例如目标体重、每周天数、睡眠或步数），不要写空泛的话。`
 
 const compactCheckin = (checkin: Checkin) => ({
   sleepHours: checkin.sleepHours, stress: checkin.stress, fatigue: checkin.fatigue, hunger: checkin.hunger,
@@ -109,6 +120,29 @@ function normalizeFood(value: unknown, fallbackName = t('AI 识别餐食')): Omi
   }
 }
 
+/** An AI exercise keeps only its own details; a built-in with the same name fills the gaps (steps, mistakes). */
+function toExercise(raw: Partial<Exercise>, index: number): Exercise {
+  const name = String(raw.name || '').trim()
+  const known = builtInExercises.find(item => item.name === name)
+  const list = (value: unknown) => Array.isArray(value) ? value.map(String).filter(Boolean) : undefined
+  return {
+    id: known?.id && !raw.id ? known.id : String(raw.id || `ai-${index}`),
+    name,
+    muscle: String(raw.muscle || known?.muscle || ''),
+    equipment: String(raw.equipment || known?.equipment || ''),
+    difficulty: String(raw.difficulty || known?.difficulty || ''),
+    risk: String(raw.risk || known?.risk || '低'),
+    sets: Math.max(1, Math.round(numberOr(raw.sets, known?.sets ?? 3))),
+    reps: String(raw.reps || known?.reps || '8-12'),
+    weight: String(raw.weight || known?.weight || '—'),
+    lastWeight: String(raw.lastWeight || '—'),
+    cues: String(raw.cues || known?.cues || ''),
+    steps: list(raw.steps) ?? known?.steps ?? [],
+    mistakes: list(raw.mistakes) ?? known?.mistakes ?? [],
+    alternatives: list(raw.alternatives) ?? known?.alternatives ?? []
+  }
+}
+
 function normalizePlan(value: unknown, fallback: DailyPlan): DailyPlan {
   const item = value && typeof value === 'object' ? value as Record<string, unknown> : {}
   const trainingTypes = ['Push', 'Pull', 'Legs', 'Recovery', 'Rest']
@@ -121,7 +155,7 @@ function normalizePlan(value: unknown, fallback: DailyPlan): DailyPlan {
     intensity: intensities.includes(String(item.intensity)) ? String(item.intensity) as DailyPlan['intensity'] : fallback.intensity,
     duration: numberOr(item.duration, fallback.duration),
     reason: typeof item.reason === 'string' ? item.reason : fallback.reason,
-    exercises: Array.isArray(item.exercises) ? item.exercises.filter(exercise => exercise && typeof exercise === 'object').map((exercise, index) => ({ ...fallback.exercises[index % Math.max(1, fallback.exercises.length)], ...(exercise as Exercise), id: String((exercise as Exercise).id || `ai-${index}`) })).filter(exercise => exercise.name) : fallback.exercises,
+    exercises: Array.isArray(item.exercises) ? item.exercises.filter(exercise => exercise && typeof exercise === 'object').map((exercise, index) => toExercise(exercise as Partial<Exercise>, index)).filter(exercise => exercise.name) : fallback.exercises,
     calorieTarget: numberOr(item.calorieTarget, fallback.calorieTarget),
     proteinTarget: numberOr(item.proteinTarget, fallback.proteinTarget),
     waterTarget: numberOr(item.waterTarget, fallback.waterTarget),
@@ -138,6 +172,12 @@ function normalizePlan(value: unknown, fallback: DailyPlan): DailyPlan {
   }
 }
 
+/** The daily plan may nudge the targets for training load, but never drift far from the user's own numbers. */
+function keepTargetsNearProfile(plan: DailyPlan, profile: Profile): DailyPlan {
+  const near = (value: number, base: number, spread: number) => base > 0 ? Math.round(Math.min(base * (1 + spread), Math.max(base * (1 - spread), value || base))) : value
+  return { ...plan, calorieTarget: near(plan.calorieTarget, profile.calorieTarget, 0.12), proteinTarget: near(plan.proteinTarget, profile.proteinTarget, 0.15), waterTarget: near(plan.waterTarget, profile.waterTarget, 0.25) }
+}
+
 function alignPlanWithCheckin(plan: DailyPlan, checkin: Checkin): DailyPlan {
   const availableMinutes = Math.max(0, Number(checkin.availableMinutes) || 0)
   const forcedRest = availableMinutes === 0 || checkin.motivation === '不想练' || Boolean(checkin.pain.trim())
@@ -150,9 +190,9 @@ function alignPlanWithCheckin(plan: DailyPlan, checkin: Checkin): DailyPlan {
     duration,
     exercises: duration === 0 ? [] : plan.exercises,
     minimumTask: availableMinutes <= 20
-      ? t('今天只有 {n} 分钟，优先完成保底训练、饮水和蛋白质。', { n: availableMinutes })
+      ? src('今天只有 {n} 分钟，优先完成保底训练、饮水和蛋白质。', { n: availableMinutes })
       : plan.minimumTask,
-    reason: `${plan.reason} ${t('今日自评：可训练 {n} 分钟，疲劳 {f}/5，训练意愿「{m}」。', { n: availableMinutes, f: checkin.fatigue, m: t(checkin.motivation) })}`,
+    reason: `${plan.reason} ${src('今日自评：可训练 {n} 分钟，疲劳 {f}/5，训练意愿「{m}」。', { n: availableMinutes, f: checkin.fatigue, m: checkin.motivation })}`,
     cardio: {
       ...plan.cardio,
       enabled: plan.cardio.enabled && cardioDuration > 0,
@@ -174,11 +214,32 @@ export async function generateInitialPlan(profile: Profile, settings?: AISetting
   return callAI(settings, `生成初始训练与营养计划。用户档案：${JSON.stringify(profile)}`)
 }
 
-export async function generateDailyPlan(profile: Profile, recentData: unknown, todayCheckin: Checkin, userMessage: string, settings?: AISettings): Promise<DailyPlan> {
-  const fallback = generateRulePlan(profile, { ...todayCheckin, note: `${todayCheckin.note} ${userMessage}` })
+export type PersonalTargets = Targets & { note: string; source: 'ai' | 'formula' }
+
+/**
+ * Daily calorie / macro / water targets for a new questionnaire. The formula gives a baseline from the
+ * user's own data; the AI then reviews the whole profile (goal pace, steps, stress, sleep, diet habits)
+ * and explains its numbers. Its answer is kept within safe bounds of the baseline.
+ */
+export async function generatePersonalTargets(profile: Profile, settings?: AISettings): Promise<PersonalTargets> {
+  const base = calculateTargets(profile)
+  const formulaNote = t('按你的数据计算：基础代谢约 {bmr} kcal，日常消耗约 {m} kcal，目标每周变化 {w}。', { bmr: base.bmr, m: base.maintenance, w: `${base.weeklyChangeKg > 0 ? '+' : base.weeklyChangeKg < 0 ? '−' : ''}${fmtWeight(Math.abs(base.weeklyChangeKg), weightUnitOf(profile))}` })
+  if (!hasAI(settings)) return { ...base, note: formulaNote, source: 'formula' }
+  try {
+    const result = await callAI(settings, `你是营养教练。严格根据这位用户的问卷数据，为他/她制定每日目标。先用 Mifflin-St Jeor 估算基础代谢，再按每日步数、每周训练天数和时长、工作压力、睡眠估算日常消耗；按目标类型、当前与目标体重之差和目标周期（是否希望快速见效）确定每周体重变化速度，减脂每周不超过体重的 1%，不低于基础代谢；蛋白质按目标和体型给出（体脂高的人按接近健康体重计算）；脂肪不低于总热量 20%；饮水按体重和训练量。参考公式结果（可在 ±15% 内按问卷细节调整，并说明原因）：${JSON.stringify(base)}。输出 {"calories":0,"protein":0,"carbs":0,"fat":0,"water":0,"weeklyChangeKg":0,"note":"2-3 句，用用户自己的数据说明为什么是这些数字"}。问卷：${JSON.stringify(compactProfile(profile))}`)
+    const raw = result && typeof result === 'object' ? result as Record<string, unknown> : {}
+    const clamped = clampTargets(raw as Partial<Targets>, base, profile)
+    return { ...clamped, note: typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim() : formulaNote, source: 'ai' }
+  } catch {
+    return { ...base, note: formulaNote, source: 'formula' }
+  }
+}
+
+export async function generateDailyPlan(profile: Profile, recentData: unknown, todayCheckin: Checkin, userMessage: string, settings?: AISettings, planned?: DailyPlan['trainingType']): Promise<DailyPlan> {
+  const fallback = generateRulePlan(profile, { ...todayCheckin, note: `${todayCheckin.note} ${userMessage}` }, planned)
   if (!hasAI(settings)) return alignPlanWithCheckin(fallback, todayCheckin)
-  const result = await callAI(settings, `生成今日训练、营养和饮水计划。必须输出这些字段：trainingType、focus、coachMessage、intensity、duration、reason、exercises、calorieTarget、proteinTarget、waterTarget、volumeChange、minimumTask、warnings、cardio。cardio 格式为 {enabled,type,duration,intensity,target}。训练总时长 duration 必须小于或等于今日可训练时间 ${todayCheckin.availableMinutes} 分钟；如果今日可训练时间为 20 分钟，只能生成 20 分钟以内的保底训练；如果为 0 分钟或用户不想练，必须生成 Rest 或 Recovery。waterTarget 必须根据体重、训练时长、饮酒、外食和出汗需求给出安全的毫升目标。围绕目标身材安排，不要只关注体重。档案：${JSON.stringify(compactProfile(profile))}；近期摘要：${compactContext(recentData)}；今日：${JSON.stringify(compactCheckin(todayCheckin))}；用户消息：${userMessage}`)
-  return alignPlanWithCheckin(normalizePlan(result, fallback), todayCheckin)
+  const result = await callAI(settings, `生成今日训练、营养和饮水计划。必须输出这些字段：trainingType、focus、coachMessage、intensity、duration、reason、exercises、calorieTarget、proteinTarget、waterTarget、volumeChange、minimumTask、warnings、cardio。cardio 格式为 {enabled,type,duration,intensity,target}。训练总时长 duration 必须小于或等于今日可训练时间 ${todayCheckin.availableMinutes} 分钟；如果今日可训练时间为 20 分钟，只能生成 20 分钟以内的保底训练；如果为 0 分钟或用户不想练，必须生成 Rest 或 Recovery。waterTarget 必须根据体重、训练时长、饮酒、外食和出汗需求给出安全的毫升目标。围绕目标身材安排，不要只关注体重。${planned ? `日程中今天安排的是 ${planned}（${focusFor(planned)}），除非今日状态不允许，否则按这个类型安排。` : ''}${personalRules(profile)} exercises 每项格式 {"name":"","muscle":"","equipment":"","sets":3,"reps":"8-10","weight":"","cues":"一句要领","alternatives":["替代动作"]}。档案：${JSON.stringify(compactProfile(profile))}；近期摘要：${compactContext(recentData)}；今日：${JSON.stringify(compactCheckin(todayCheckin))}；用户消息：${userMessage}`)
+  return alignPlanWithCheckin(keepTargetsNearProfile(normalizePlan(result, fallback), profile), todayCheckin)
 }
 
 export async function estimateFoodNutrition(description: string, meal: string, settings?: AISettings): Promise<Omit<FoodLog, 'id'>> {
@@ -237,19 +298,40 @@ export async function processCoachMessage(profile: Profile, recentData: unknown,
   }
 }
 
+const focusFor = (type: DailyPlan['trainingType']) => type === 'Push' ? '胸、肩与肱三头肌' : type === 'Pull' ? '背部与肱二头肌' : type === 'Legs' ? '腿部与臀部' : type === 'Recovery' ? '恢复、活动度与步行' : '休息与轻松步行'
+const builtInFor = (type: DailyPlan['trainingType']) => {
+  const ids = type === 'Push' ? ['bench', 'shoulder', 'pushdown'] : type === 'Pull' ? ['pulldown', 'row', 'curl'] : type === 'Legs' ? ['squat', 'rdl'] : []
+  return builtInExercises.filter(item => ids.includes(item.id)).map(item => ({ name: item.name, sets: item.sets, reps: item.reps }))
+}
+
+/** Training days spread over the week to match how many days the user said they can train. */
+function weekQueue(trainingDays: number): DailyPlan['trainingType'][] {
+  const days = Math.min(7, Math.max(1, Math.round(trainingDays) || 3))
+  const layouts: Record<number, number[]> = { 1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5], 7: [0, 1, 2, 3, 4, 5, 6] }
+  const lifts: DailyPlan['trainingType'][] = ['Push', 'Pull', 'Legs']
+  let next = 0
+  return Array.from({ length: 7 }, (_, index) => layouts[days].includes(index) ? lifts[next++ % 3] : index === 6 || days >= 5 ? 'Rest' : 'Recovery')
+}
+
 export async function generateSevenDaySchedule(profile: Profile, todayCheckin: Checkin, recentData: unknown, settings?: AISettings): Promise<ScheduleDay[]> {
-  const types: DailyPlan['trainingType'][] = ['Push', 'Pull', 'Legs', 'Recovery', 'Push', 'Pull', 'Rest']
-  const fallback = types.map((trainingType, index) => {
+  const types = weekQueue(profile.weeklyTrainingDays)
+  const fatLoss = profile.goalType === '减脂' || profile.goalType === '增肌减脂'
+  const fallback: ScheduleDay[] = types.map((trainingType, index) => {
     const date = new Date(); date.setDate(date.getDate() + index)
-    const focus = trainingType === 'Push' ? '胸、肩与肱三头肌' : trainingType === 'Pull' ? '背部与肱二头肌' : trainingType === 'Legs' ? '腿部与臀部' : trainingType === 'Recovery' ? '恢复、活动度与步行' : '休息与轻松步行'
-    return { date: localDateString(date), weekday: localWeekday(date), trainingType, focus, duration: trainingType === 'Rest' ? 20 : trainingType === 'Recovery' ? 35 : profile.sessionDuration, cardioMinutes: profile.goalType === '减脂' || profile.goalType === '增肌减脂' ? (trainingType === 'Rest' ? 20 : 15) : 10, status: index === 0 ? 'today' as const : trainingType === 'Rest' ? 'rest' as const : 'upcoming' as const }
+    const lifting = trainingType !== 'Rest' && trainingType !== 'Recovery'
+    return { date: localDateString(date), weekday: localWeekday(date), trainingType, focus: focusFor(trainingType), duration: trainingType === 'Rest' ? 0 : trainingType === 'Recovery' ? Math.min(30, profile.sessionDuration) : profile.sessionDuration, cardioMinutes: fatLoss ? (lifting ? 15 : 25) : (lifting ? 0 : 20), status: index === 0 ? 'today' as const : trainingType === 'Rest' ? 'rest' as const : 'upcoming' as const, exercises: builtInFor(trainingType) }
   })
   if (!hasAI(settings)) return fallback
   try {
-    const result = await callAI(settings, `安排从今天开始的 7 天训练计划，考虑训练队列、恢复、可训练天数、目标身材和有氧。输出 {"days":[{"trainingType":"Push/Pull/Legs/Recovery/Rest","focus":"训练肌群或恢复目标","duration":60,"cardioMinutes":15}]}，必须恰好 7 天。档案：${JSON.stringify(compactProfile(profile))}；今日：${JSON.stringify(compactCheckin(todayCheckin))}；近期摘要：${compactContext(recentData)}`)
+    const result = await callAI(settings, `安排从今天（${localWeekday(new Date())}）开始的 7 天训练计划。用户每周只能训练 ${profile.weeklyTrainingDays} 天，每次 ${profile.sessionDuration} 分钟，力量训练日数量必须等于 ${profile.weeklyTrainingDays}（Recovery 算轻松活动日，不算力量日），其余为 Rest 或 Recovery，相同肌群之间至少隔 48 小时。每个力量日列出 4-6 个具体动作（休息日为空数组）。${personalRules(profile)} 输出 {"days":[{"trainingType":"Push/Pull/Legs/Recovery/Rest","focus":"训练肌群或恢复目标","duration":60,"cardioMinutes":15,"exercises":[{"name":"","sets":3,"reps":"8-10"}]}]}，必须恰好 7 天。档案：${JSON.stringify(compactProfile(profile))}；今日：${JSON.stringify(compactCheckin(todayCheckin))}；近期摘要：${compactContext(recentData)}`)
     const days = result && typeof result === 'object' && Array.isArray((result as Record<string, unknown>).days) ? (result as { days: Record<string, unknown>[] }).days : []
     if (days.length !== 7) return fallback
-    return days.map((day, index) => ({ ...fallback[index], trainingType: types.includes(String(day.trainingType) as DailyPlan['trainingType']) ? String(day.trainingType) as DailyPlan['trainingType'] : fallback[index].trainingType, focus: String(day.focus || fallback[index].focus), duration: numberOr(day.duration, fallback[index].duration), cardioMinutes: numberOr(day.cardioMinutes, fallback[index].cardioMinutes) }))
+    const valid: DailyPlan['trainingType'][] = ['Push', 'Pull', 'Legs', 'Recovery', 'Rest']
+    return days.map((day, index) => {
+      const trainingType = valid.includes(String(day.trainingType) as DailyPlan['trainingType']) ? String(day.trainingType) as DailyPlan['trainingType'] : fallback[index].trainingType
+      const exercises = Array.isArray(day.exercises) ? day.exercises.filter(item => item && typeof item === 'object' && (item as Record<string, unknown>).name).slice(0, 8).map(item => { const e = item as Record<string, unknown>; return { name: String(e.name), sets: Math.max(1, Math.round(numberOr(e.sets, 3))), reps: String(e.reps || '8-12') } }) : builtInFor(trainingType)
+      return { ...fallback[index], trainingType, status: index === 0 ? 'today' as const : trainingType === 'Rest' ? 'rest' as const : 'upcoming' as const, focus: String(day.focus || focusFor(trainingType)), duration: numberOr(day.duration, fallback[index].duration), cardioMinutes: numberOr(day.cardioMinutes, fallback[index].cardioMinutes), exercises }
+    })
   } catch { return fallback }
 }
 
