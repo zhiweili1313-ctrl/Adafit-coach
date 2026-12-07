@@ -1,5 +1,14 @@
 /** English UI text, keyed by the Chinese source string (see i18n/index.ts). */
 export const en: Record<string, string> = {
+  "{n} 小时": "{n} h",
+  "今天休息": "Rest today",
+  "2 小时": "2 h",
+  "很低": "Very low",
+  "很高": "Very high",
+  "偏少": "too little",
+  "略少": "a bit short",
+  "充足": "enough",
+  "很多": "plenty",
   "收起计时，回到计划": "Minimize timer, back to plan",
   "第 {n} 组": "Set {n}",
   "取消这组": "Cancel set",

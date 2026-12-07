@@ -1,6 +1,5 @@
 import { t, tv, useLang } from './i18n'
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { Bot, Camera, Cloud, Download, Image as ImageIcon, LogOut, RefreshCw, Save, Search, Upload } from 'lucide-react'
 import type { AppData, Checkin, DailyHistoryEntry, Exercise, FoodLog, NutritionPlan, Tab } from './types'
 import { cloudCacheKey, exportData, getActiveUsername, loadData, loginLocalUser, logoutLocalUser, registerLocalUser, saveData } from './services/storage'
@@ -444,16 +443,19 @@ function CheckinModal({ data, loading, onSave, onClose }: { data: AppData; loadi
   return <Modal title={t('今日状态')} onClose={onClose}><CheckinPanel data={data} loading={loading} onSave={onSave} /></Modal>
 }
 
-const sleepOptions = [5, 6, 6.5, 7, 7.5, 8, 9]
-const fatigueOptions = [{ value: 1, label: '很轻松' }, { value: 2, label: '还不错' }, { value: 3, label: '一般' }, { value: 4, label: '有点累' }, { value: 5, label: '很累' }]
-const timeOptions = [{ value: 0, label: '休息' }, { value: 20, label: '20分' }, { value: 40, label: '40分' }, { value: 60, label: '60分' }, { value: 90, label: '90分' }]
+const fatigueLabels = ['很轻松', '还不错', '一般', '有点累', '很累']
 const motivationOptions = ['不想练', '一般', '可以练', '想上强度']
-const stressOptions = [{ value: 2, label: '低' }, { value: 3, label: '中' }, { value: 4, label: '高' }]
+const stressLabels = ['很低', '低', '中', '高', '很高']
+const sleepLabel = (hours: number) => hours < 6 ? '偏少' : hours < 7 ? '略少' : hours <= 9 ? '充足' : '很多'
+// slider colours: calm for good news, ember for warning signs
+const good = '#141414'
+const warn = '#f15a22'
 const bodyParts = ['肩', '胸', '背', '腰', '手臂', '臀', '大腿', '膝盖', '小腿']
 
-/** Quick daily check-in: 4 taps for the essentials, everything else folded under "更多". */
+/** Quick daily check-in: 4 sliders for the essentials, everything else folded under "更多". */
 function CheckinPanel({ data, loading, submitLabel = t('保存并生成今日计划'), onSave }: { data: AppData; loading: boolean; submitLabel?: string; onSave: (checkin: AppData['checkin']) => void }) {
-  const [form, setForm] = useState(data.checkin)
+  // sleep starts at 7 h so the common case is one glance, not a required tap
+  const [form, setForm] = useState(data.checkin.sleepHours ? data.checkin : { ...data.checkin, sleepHours: 7 })
   const [more, setMore] = useState(Boolean(data.checkin.soreness || data.checkin.pain || data.checkin.note || data.checkin.ateOut || data.checkin.drankAlcohol || data.checkin.wantsCardio))
   const set = (patch: Partial<AppData['checkin']>) => setForm(current => ({ ...current, ...patch }))
   const toggleSore = (part: string) => {
@@ -461,25 +463,25 @@ function CheckinPanel({ data, loading, submitLabel = t('保存并生成今日计
     set({ soreness: (parts.includes(part) ? parts.filter(p => p !== part) : [...parts, part]).join('、') })
   }
   const soreParts = form.soreness.split(/[、,，\s]+/).filter(Boolean)
-  const stressLevel = form.stress <= 2 ? 2 : form.stress >= 4 ? 4 : 3
   const ready = form.sleepHours > 0
+  const motivationIndex = Math.max(0, motivationOptions.indexOf(form.motivation))
   return <div className="pb-2">
-    <Question title={t('昨晚睡了多久')}>
-      <div className="grid grid-cols-7 gap-1.5">{sleepOptions.map(hours => <Tap key={hours} active={form.sleepHours === hours} onClick={() => set({ sleepHours: hours })}><span className="tabular text-base">{hours === 5 ? '≤5' : hours === 9 ? '9+' : hours}</span></Tap>)}</div>
-    </Question>
-    <Question title={t('现在身体感觉')}>
-      <div className="grid grid-cols-5 gap-1.5">{fatigueOptions.map(option => <Tap key={option.value} active={form.fatigue === option.value} onClick={() => set({ fatigue: option.value })}><span className="text-xs">{tv(option.label)}</span></Tap>)}</div>
-    </Question>
-    <Question title={t('今天能练多久')}>
-      <div className="grid grid-cols-5 gap-1.5">{timeOptions.map(option => <Tap key={option.value} active={form.availableMinutes === option.value} onClick={() => set({ availableMinutes: option.value, motivation: option.value === 0 ? '不想练' : form.motivation === '不想练' ? '一般' : form.motivation })}><span className="text-xs">{tv(option.label)}</span></Tap>)}</div>
-    </Question>
-    {form.availableMinutes > 0 && <Question title={t('训练意愿')}>
-      <div className="grid grid-cols-4 gap-1.5">{motivationOptions.map(option => <Tap key={option} active={form.motivation === option} onClick={() => set({ motivation: option })}><span className="text-xs">{tv(option)}</span></Tap>)}</div>
-    </Question>}
+    <div className="space-y-2.5">
+      <SliderQuestion title={t('昨晚睡了多久')} min={3} max={12} step={0.5} value={form.sleepHours} onChange={sleepHours => set({ sleepHours })}
+        display={t('{n} 小时', { n: form.sleepHours })} note={t(sleepLabel(form.sleepHours))} tone={form.sleepHours < 6 ? warn : good} />
+      <SliderQuestion title={t('现在身体感觉')} min={1} max={5} step={1} value={form.fatigue} onChange={fatigue => set({ fatigue })}
+        display={t(fatigueLabels[form.fatigue - 1] || '一般')} ends={[t('很轻松'), t('很累')]} tone={form.fatigue >= 4 ? warn : good} />
+      <SliderQuestion title={t('今天能练多久')} min={0} max={120} step={10} value={form.availableMinutes}
+        onChange={minutes => set({ availableMinutes: minutes, motivation: minutes === 0 ? '不想练' : form.motivation === '不想练' ? '一般' : form.motivation })}
+        display={form.availableMinutes ? t('{n} 分钟', { n: form.availableMinutes }) : t('今天休息')} ends={[t('休息'), t('2 小时')]} tone={good} />
+      {form.availableMinutes > 0 && <SliderQuestion title={t('训练意愿')} min={0} max={3} step={1} value={motivationIndex} onChange={index => set({ motivation: motivationOptions[index] })}
+        display={t(motivationOptions[motivationIndex])} ends={[t('不想练'), t('想上强度')]} tone={motivationIndex === 0 ? warn : good} />}
+    </div>
 
     <button onClick={() => setMore(value => !value)} className="mt-2 flex min-h-12 w-full items-center justify-between rounded-2xl bg-white px-4 text-sm shadow-soft"><span>{t('更多情况')} <small className="text-black/40">{t('压力、酸痛、外食、有氧（可选）')}</small></span><span className={`text-black/40 transition ${more ? 'rotate-180' : ''}`}>⌄</span></button>
     {more && <div className="mt-3 space-y-5 rounded-[22px] bg-white p-4 shadow-soft">
-      <div><p className="mb-2 text-sm">{t('压力')}</p><div className="grid grid-cols-3 gap-1.5">{stressOptions.map(option => <Tap key={option.value} light active={stressLevel === option.value} onClick={() => set({ stress: option.value })}><span className="text-xs">{tv(option.label)}</span></Tap>)}</div></div>
+      <SliderQuestion flat title={t('压力')} min={1} max={5} step={1} value={Math.min(5, Math.max(1, form.stress))} onChange={stress => set({ stress })}
+        display={t(stressLabels[Math.min(5, Math.max(1, form.stress)) - 1])} ends={[t('很低'), t('很高')]} tone={form.stress >= 4 ? warn : good} />
       <div><p className="mb-2 text-sm">{t('酸痛部位')} <small className="text-black/40">{t('可多选')}</small></p><div className="flex flex-wrap gap-1.5">{bodyParts.map(part => <button key={part} onClick={() => toggleSore(part)} className={`min-h-9 rounded-full px-3.5 text-xs ${soreParts.includes(part) ? 'bg-ink text-white' : 'bg-paper'}`}>{tv(part)}</button>)}</div></div>
       <label className="block text-sm">{t('疼痛或不适')}<input className={fieldClass} value={form.pain} onChange={e => set({ pain: e.target.value })} placeholder={t('明显疼痛请写清楚部位，没有就留空')} /></label>
       <div className="flex flex-wrap gap-1.5">{([['ateOut', '今天外食'], ['drankAlcohol', '今天饮酒'], ['wantsCardio', '想做有氧']] as const).map(([key, label]) => <button key={key} onClick={() => set({ [key]: !form[key] })} className={`min-h-10 rounded-full px-4 text-xs ${form[key] ? 'bg-ink text-white' : 'bg-paper'}`}>{form[key] ? '✓ ' : ''}{tv(label)}</button>)}</div>
@@ -493,12 +495,18 @@ function CheckinPanel({ data, loading, submitLabel = t('保存并生成今日计
   </div>
 }
 
-function Question({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="mb-5"><h3 className="mb-2.5 text-base">{title}</h3>{children}</section>
-}
-
-function Tap({ active, light = false, onClick, children }: { active: boolean; light?: boolean; onClick: () => void; children: ReactNode }) {
-  return <button onClick={onClick} className={`grid min-h-14 place-items-center rounded-2xl px-1 transition active:scale-95 ${active ? 'bg-ink text-white' : light ? 'bg-paper' : 'bg-white shadow-soft'}`}>{children}</button>
+/** One check-in question as a slider: the answer is shown big and updates as you drag. */
+function SliderQuestion({ title, min, max, step, value, onChange, display, note, ends, tone, flat = false }: { title: string; min: number; max: number; step: number; value: number; onChange: (value: number) => void; display: string; note?: string; ends?: [string, string]; tone: string; flat?: boolean }) {
+  const fill = `${(value - min) / Math.max(1e-9, max - min) * 100}%`
+  return <section className={flat ? '' : 'rounded-[22px] bg-white px-4 pb-2.5 pt-3.5 shadow-soft'}>
+    <div className="flex items-baseline justify-between gap-3">
+      <h3 className="text-sm text-black/60">{title}</h3>
+      <span className="tabular text-right text-lg font-medium transition-colors" style={{ color: tone }} aria-live="polite">{display}{note && <small className="ml-1.5 text-xs font-normal text-black/40">{note}</small>}</span>
+    </div>
+    <input type="range" min={min} max={max} step={step} value={value} onChange={event => onChange(Number(event.target.value))} aria-label={title} aria-valuetext={display}
+      className="effort-range mt-1 w-full" style={{ ['--fill' as string]: fill, ['--tone' as string]: tone }} />
+    {ends && <div className="-mt-1 flex justify-between text-[10px] text-black/35"><span>{ends[0]}</span><span>{ends[1]}</span></div>}
+  </section>
 }
 
 function resizeFoodImage(file: File): Promise<string> {
