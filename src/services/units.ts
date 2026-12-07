@@ -16,7 +16,6 @@ export const lengthUnitOf = (profile: Pick<Profile, 'heightUnit'>) => heightUnit
 
 /** Body weight in the user's unit: kg to 0.1, lb to whole pounds. */
 export const showWeight = (kg: number, unit: WeightUnit) => unit === 'lb' ? Math.round(kgToLb(kg)) : Math.round(kg * 10) / 10
-export const storeWeight = (value: number, unit: WeightUnit) => unit === 'lb' ? Math.round(lbToKg(value) * 10) / 10 : value
 export const fmtWeight = (kg: number, unit: WeightUnit) => `${showWeight(kg, unit)} ${unit}`
 
 export const showLength = (cm: number, unit: 'cm' | 'in') => unit === 'in' ? Math.round(cmToIn(cm) * 10) / 10 : Math.round(cm * 10) / 10

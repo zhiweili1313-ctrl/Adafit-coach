@@ -46,6 +46,7 @@ function cleanJsonText(content) {
 
 async function requestChatCompletion({ endpoint, aiKey, model, messages, responseFormat = true }) {
   const aiResponse = await fetch(endpoint, {
+    signal: AbortSignal.timeout(55_000),
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -73,6 +74,11 @@ async function requestChatCompletion({ endpoint, aiKey, model, messages, respons
     console.error('AI response is not JSON:', aiText)
     return { ok: false, status: 502, text: 'AI provider returned invalid response' }
   }
+}
+
+/** The AI provider's error as our status: its 401/403 is our key's problem, not the user's session; rate limits pass through. */
+function upstreamStatus(status) {
+  return status === 429 ? 429 : 502
 }
 
 export default async function handler(request, response) {
@@ -142,7 +148,7 @@ export default async function handler(request, response) {
     ]
 
     const firstAttempt = await requestChatCompletion({ endpoint, aiKey, model, messages, responseFormat: !image })
-    if (!firstAttempt.ok) return response.status(firstAttempt.status).send(firstAttempt.text.slice(0, 1000))
+    if (!firstAttempt.ok) return response.status(upstreamStatus(firstAttempt.status)).send(`AI provider error ${firstAttempt.status}`)
 
     let cleaned = cleanJsonText(firstAttempt.content || '')
     if (!cleaned) {
@@ -157,7 +163,7 @@ export default async function handler(request, response) {
           { role: 'user', content: prompt }
         ]
       })
-      if (!retryAttempt.ok) return response.status(retryAttempt.status).send(retryAttempt.text.slice(0, 1000))
+      if (!retryAttempt.ok) return response.status(upstreamStatus(retryAttempt.status)).send(`AI provider error ${retryAttempt.status}`)
       cleaned = cleanJsonText(retryAttempt.content || '')
     }
 
@@ -173,6 +179,6 @@ export default async function handler(request, response) {
     }
   } catch (error) {
     console.error('API route crashed:', error)
-    return response.status(500).send(error?.message || 'Server error')
+    return response.status(500).send('Server error')
   }
 }

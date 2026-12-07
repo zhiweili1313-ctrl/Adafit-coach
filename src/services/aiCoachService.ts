@@ -218,11 +218,6 @@ export async function testAIConnection(settings: AISettings) {
   }
 }
 
-export async function generateInitialPlan(profile: Profile, settings?: AISettings) {
-  if (!hasAI(settings)) return generateRulePlan(profile, { sleepHours: 7, stress: 3, fatigue: 2, hunger: 3, motivation: '可以练', availableMinutes: profile.sessionDuration, soreness: '', pain: '', ateOut: false, drankAlcohol: false, wantsCardio: false, cardioType: '跑步机坡度走', waterMl: 0, note: '' })
-  return callAI(settings, `生成初始训练与营养计划。用户档案：${JSON.stringify(profile)}`)
-}
-
 export type PersonalTargets = Targets & { note: string; source: 'ai' | 'formula' }
 
 /**
@@ -344,34 +339,17 @@ export async function generateSevenDaySchedule(profile: Profile, todayCheckin: C
   } catch { return fallback }
 }
 
-export async function generateDietAdvice(profile: Profile, nutritionLogs: FoodLog[], settings?: AISettings) {
-  if (!settings?.apiKey) {
-    const protein = nutritionLogs.reduce((sum, item) => sum + item.protein, 0)
-    return { summary: protein < profile.proteinTarget - 30 ? t('还差 {n}g 蛋白质，下一餐优先瘦肉、鱼、蛋或低脂奶。', { n: profile.proteinTarget - protein }) : t('蛋白质进度良好，保持总热量稳定。') }
-  }
-  return callAI(settings, `给出饮食建议。档案：${JSON.stringify(profile)}；记录：${JSON.stringify(nutritionLogs)}`)
-}
-
 export async function generateWorkoutAdjustment(profile: Profile, workoutLogs: unknown, feedback: string, settings?: AISettings) {
   if (!hasAI(settings)) return { reply: t('AI 服务尚未配置，反馈已保存但不会自动改动训练计划。'), volumeChangePercent: 0, reason: t('等待 AI 分析') }
-  return callAI(settings, `分析训练结束反馈并给出下一次计划调整。输出 {"reply":"给用户的总结","volumeChangePercent":0,"reason":"调整原因"}。档案：${JSON.stringify(profile)}；训练：${JSON.stringify(workoutLogs)}；反馈：${feedback}`)
+  return callAI(settings, `分析训练结束反馈并给出下一次计划调整。输出 {"reply":"给用户的总结","volumeChangePercent":0,"reason":"调整原因"}。档案：${JSON.stringify(compactProfile(profile))}；训练：${compactContext(workoutLogs)}；反馈：${feedback}`)
 }
 
 export async function analyzeLiveWorkoutFeedback(profile: Profile, plan: DailyPlan, message: string, settings?: AISettings): Promise<WorkoutLiveResult> {
   const matched = plan.exercises.find(exercise => message.includes(exercise.name) || message.includes(exercise.name.replace(/杠铃|哑铃|坐姿|绳索/g, '')) || message.toLowerCase().includes(t(exercise.name).toLowerCase()))
   if (!hasAI(settings)) return { reply: t('AI 服务尚未配置，无法自动调整训练重量和组数。') }
-  const result = await callAI(settings, `你是训练中的实时教练。先判断信息是否足够：如果缺少当前可完成次数、疼痛情况等关键数据，用 reply 追问且不要调整；信息足够再给安全的重量、组数和次数。只输出 {"reply":"","exerciseId":"可选","weight":"可选，如 45 kg","sets":3,"reps":"8-10"}。不要鼓励疼痛状态硬练。档案：${JSON.stringify(profile)}；今日计划：${JSON.stringify(plan)}；用户反馈：${message}`)
+  const result = await callAI(settings, `你是训练中的实时教练。先判断信息是否足够：如果缺少当前可完成次数、疼痛情况等关键数据，用 reply 追问且不要调整；信息足够再给安全的重量、组数和次数。只输出 {"reply":"","exerciseId":"可选","weight":"可选，如 45 kg","sets":3,"reps":"8-10"}。不要鼓励疼痛状态硬练。档案：${JSON.stringify(compactProfile(profile))}；今日计划：${compactContext({ focus: plan.focus, exercises: plan.exercises.map(exercise => ({ id: exercise.id, name: exercise.name, sets: exercise.sets, reps: exercise.reps, weight: exercise.weight })) })}；用户反馈：${message}`)
   const raw = result && typeof result === 'object' ? result as Record<string, unknown> : {}
   const exerciseId = typeof raw.exerciseId === 'string' && plan.exercises.some(exercise => exercise.id === raw.exerciseId) ? raw.exerciseId : matched?.id
   return { reply: String(raw.reply || t('请补充当前重量、完成次数和疼痛情况。')), exerciseId, weight: typeof raw.weight === 'string' ? raw.weight : undefined, sets: Number.isFinite(Number(raw.sets)) ? Number(raw.sets) : undefined, reps: typeof raw.reps === 'string' ? raw.reps : undefined }
 }
 
-export async function generateWeeklyReport(profile: Profile, weeklyData: unknown, settings?: AISettings) {
-  if (!hasAI(settings)) return { summary: 'AI 服务尚未配置。', calorieChange: 0, volumeChangePercent: 0 }
-  return callAI(settings, `生成周报与下周计划。档案：${JSON.stringify(profile)}；周数据：${JSON.stringify(weeklyData)}`)
-}
-
-export async function replaceExercise(exercise: Exercise, availableEquipment: string[], userCondition: string, settings?: AISettings) {
-  if (!hasAI(settings)) return { replacement: exercise.alternatives[0], reason: '安全替代动作' }
-  return callAI(settings, `替换动作。动作：${JSON.stringify(exercise)}；器械：${availableEquipment.join(',')}；状态：${userCondition}`)
-}
