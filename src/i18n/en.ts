@@ -1,5 +1,10 @@
 /** English UI text, keyed by the Chinese source string (see i18n/index.ts). */
 export const en: Record<string, string> = {
+  "AI 响应超时，请稍后再试": "AI took too long — please try again",
+  "未做": "Not done",
+  "正在计算你的目标…": "Working out your targets…",
+  "正在生成你的计划…": "Building your plan…",
+  "AI 正在按你的资料生成专属计划…": "AI is tailoring your plan…",
   "{n} 小时": "{n} h",
   "今天休息": "Rest today",
   "2 小时": "2 h",

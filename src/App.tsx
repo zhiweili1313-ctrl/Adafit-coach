@@ -147,6 +147,8 @@ export default function App() {
   const [message, setMessage] = useState('')
   const [coachReply, setCoachReply] = useState('')
   const [loading, setLoading] = useState(false)
+  // the AI plan made right after onboarding arrives in the background; this shows it's on its way
+  const [planBusy, setPlanBusy] = useState(false)
   const [cloudUser, setCloudUser] = useState<{ id: string; email?: string } | null>(null)
   const [authReady, setAuthReady] = useState(!supabaseEnabled)
   const [cloudLoadFailed, setCloudLoadFailed] = useState(false)
@@ -244,11 +246,18 @@ export default function App() {
       saveProfile(cloudUser.id, profile).catch(() => {})
       saveBodyMetricsEntry(cloudUser.id, todayStr, profile.weightKg).catch(() => {})
     }
-    try {
-      const schedule = await generateSevenDaySchedule(profile, checkin, {}, ai)
-      const plan = await generateDailyPlan(profile, {}, checkin, '根据首次问卷生成初始训练、营养和饮水计划，严格使用问卷里的数据', ai, schedule[0]?.trainingType)
-      setData(current => ({ ...current, plan, weeklySchedule: syncTodaySchedule(schedule, plan, todayStr) }))
-    } catch { /* keep the rule-based plan */ }
+    // the AI refinement runs after the app opens; not awaited so "进入计划" never waits on it
+    setPlanBusy(true)
+    ;(async () => {
+      try {
+        const schedule = await generateSevenDaySchedule(profile, checkin, {}, ai)
+        const plan = await generateDailyPlan(profile, {}, checkin, '根据首次问卷生成初始训练、营养和饮水计划，严格使用问卷里的数据', ai, schedule[0]?.trainingType)
+        // once training has started, swapping today's exercises would orphan the logged sets: keep them
+        setData(current => current.workoutStartedAt || current.completedExercises.length || Object.keys(current.exerciseLogs || {}).length
+          ? { ...current, weeklySchedule: syncTodaySchedule(schedule, current.plan, todayStr) }
+          : { ...current, plan, weeklySchedule: syncTodaySchedule(schedule, plan, todayStr) })
+      } catch { /* keep the rule-based plan */ } finally { setPlanBusy(false) }
+    })()
   }} />
 
   const saveCheckinAndGenerate = async (checkin: AppData['checkin']) => {
@@ -341,6 +350,7 @@ export default function App() {
 
   return <div className="min-h-dvh overflow-x-hidden bg-[#e4e7ea]">
     <main key={lang} className="mx-auto min-h-dvh w-full max-w-[min(430px,100dvw)] bg-paper px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] shadow-app sm:px-5">{renderPage()}</main>
+    {planBusy && <div className="pointer-events-none fixed inset-x-0 top-[max(.75rem,env(safe-area-inset-top))] z-40 flex justify-center"><span className="flex items-center gap-2 rounded-full bg-ink px-4 py-2 text-xs text-white shadow-soft"><RefreshCw size={13} className="animate-spin" />{t('AI 正在按你的资料生成专属计划…')}</span></div>}
     <BottomNav tab={tab} onChange={setTab} onCoach={() => setModal('coach')} />
 
     {modal === 'checkin' && <CheckinModal data={data} loading={loading} onSave={saveCheckinAndGenerate} onClose={() => setModal(null)} />}
@@ -418,14 +428,17 @@ export default function App() {
       // save right away; the AI review runs afterwards and only adds a note
       const finishedAt = localDateTimeString()
       const todayStr = localDateString()
-      const learned = progressFromToday(data, weightUnitOf(data.profile), todayStr)
       const endedAt = data.workoutStartedAt ? data.workoutStartedAt + (status.durationMs || 0) : undefined
-      update({ workoutFinishedAt: finishedAt, workoutFeedback: feedback, workoutStatus: status, workoutEndedAt: endedAt, workoutPhase: undefined, loadMemory: { ...(data.loadMemory || {}), ...learned }, weeklySchedule: data.weeklySchedule.map(day => day.date === todayStr ? { ...day, status: 'completed' as const } : day) })
-      if (cloudUser) saveWorkoutSession(cloudUser.id, { sessionDate: todayStr, status: 'completed', plan: data.plan, completedExercises: data.completedExercises, completedCardio: data.completedCardio, feedback }).catch(() => {})
+      // ending mid-set counts that set as done, so it isn't lost from the log
+      const closed = data.workoutPhase?.kind === 'set' ? sessionPatch(data, { type: 'finishSet' }, endedAt) : {}
+      const done = { ...data, ...closed }
+      const learned = progressFromToday(done, weightUnitOf(data.profile), todayStr)
+      update({ exerciseLogs: done.exerciseLogs, completedExercises: done.completedExercises, workoutFinishedAt: finishedAt, workoutFeedback: feedback, workoutStatus: status, workoutEndedAt: endedAt, workoutPhase: undefined, loadMemory: { ...(data.loadMemory || {}), ...learned }, weeklySchedule: data.weeklySchedule.map(day => day.date === todayStr ? { ...day, status: 'completed' as const } : day) })
+      if (cloudUser) saveWorkoutSession(cloudUser.id, { sessionDate: todayStr, status: 'completed', plan: data.plan, completedExercises: done.completedExercises, completedCardio: data.completedCardio, feedback }).catch(() => {})
       setCoachReply('')
       setModal('workoutDone')
       setLoading(true)
-      generateWorkoutAdjustment(data.profile, { plan: data.plan, completedExercises: data.completedExercises, loggedSets: data.exerciseLogs || {} }, feedback || t('没有填写感受'), ai)
+      generateWorkoutAdjustment(data.profile, { plan: data.plan, completedExercises: done.completedExercises, loggedSets: done.exerciseLogs || {} }, feedback || t('没有填写感受'), ai)
         .then(raw => {
           const result = raw as { reply?: string; volumeChangePercent?: number; reason?: string }
           const volumeChange = Number(result.volumeChangePercent) || 0

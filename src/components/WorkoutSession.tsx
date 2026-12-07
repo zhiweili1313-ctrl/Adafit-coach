@@ -56,9 +56,9 @@ export default function WorkoutSession({ data, onSession, onLogChange, onMinimiz
   const circumference = 2 * Math.PI * radius
 
   return <div className="fixed inset-0 z-[55] flex justify-center overflow-hidden bg-[#e9ebee] text-ink">
-    {/* soft colour behind the glass so the frosted cards read as glass */}
-    <div className="pointer-events-none absolute -left-24 top-16 h-72 w-72 rounded-full bg-ember/25 blur-3xl" />
-    <div className="pointer-events-none absolute -right-20 top-40 h-64 w-64 rounded-full bg-sky-300/30 blur-3xl" />
+    {/* soft colour behind the glass so the frosted cards read as glass. Plain gradients, not blurred
+        shapes: iOS Safari draws filter: blur with hard square edges around other layers */}
+    <div aria-hidden className="pointer-events-none absolute inset-0" style={{ backgroundImage: 'radial-gradient(circle at 0% 18%, rgba(241,90,34,.20), transparent 45%), radial-gradient(circle at 100% 30%, rgba(125,190,240,.28), transparent 42%)' }} />
 
     <div className="relative flex h-dvh w-full max-w-[min(430px,100dvw)] flex-col pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
       <header className="flex items-center gap-3 px-5">
