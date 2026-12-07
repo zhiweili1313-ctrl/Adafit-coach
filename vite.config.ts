@@ -24,5 +24,19 @@ export default defineConfig({
         ]
       }
     })
-  ]
+  ],
+  build: {
+    // the exercise library JSON (~700 kB, loaded on demand) is data, not code
+    chunkSizeWarningLimit: 800,
+    rollupOptions: {
+      output: {
+        // libraries change less often than app code, so they stay cached across deploys
+        // (recharts is left out: it is only reached through the lazy Progress page, so it splits off with it)
+        manualChunks(id) {
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react'
+          if (/node_modules\/@supabase\//.test(id)) return 'supabase'
+        }
+      }
+    }
+  }
 })

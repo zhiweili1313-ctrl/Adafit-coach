@@ -14,15 +14,6 @@ async function withAuthTimeout<T>(operation: Promise<T>) {
   }
 }
 
-export async function sendMagicLink(email: string) {
-  if (!supabase) throw new Error('请先配置 Supabase 环境变量')
-  const { error } = await withAuthTimeout(supabase.auth.signInWithOtp({
-    email,
-    options: { emailRedirectTo: window.location.origin }
-  }))
-  if (error) throw error
-}
-
 export async function signUpWithPassword(email: string, password: string, name: string) {
   if (!supabase) throw new Error('请先配置 Supabase 环境变量')
   const { data, error } = await withAuthTimeout(supabase.auth.signUp({ email, password, options: { data: { name } } }))
@@ -184,18 +175,6 @@ export async function saveWorkoutSession(
     }
   })
   if (error) throw error
-}
-
-export async function loadWorkoutSessions(userId: string, maxDays = 30) {
-  if (!supabase) return []
-  const { data, error } = await supabase
-    .from('workout_sessions')
-    .select('session_date, status, data')
-    .eq('user_id', userId)
-    .order('session_date', { ascending: false })
-    .limit(maxDays)
-  if (error) throw error
-  return data ?? []
 }
 
 // ==================== weekly_reports ====================

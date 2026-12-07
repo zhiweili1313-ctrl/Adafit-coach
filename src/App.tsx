@@ -1,5 +1,5 @@
 import { t, tv, useLang } from './i18n'
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { Bot, Camera, Cloud, Download, Image as ImageIcon, LogOut, RefreshCw, Save, Search, Upload } from 'lucide-react'
 import type { AppData, Checkin, DailyHistoryEntry, Exercise, FoodLog, NutritionPlan, Tab } from './types'
 import { cloudCacheKey, exportData, getActiveUsername, loadData, loginLocalUser, logoutLocalUser, registerLocalUser, saveData } from './services/storage'
@@ -14,8 +14,6 @@ import Onboarding from './components/Onboarding'
 import Home from './pages/Home'
 import Workout from './pages/Workout'
 import Nutrition from './pages/Nutrition'
-import Progress from './pages/Progress'
-import Library from './pages/Library'
 import { Avatar, Card, fieldClass, Modal, primaryButton, secondaryButton, Segmented } from './components/ui'
 import { squareImage } from './services/image'
 import AccountGate from './components/AccountGate'
@@ -30,6 +28,10 @@ import { HeightWheel, WeightWheel } from './components/BodyWheels'
 import { fmtHeight, fmtWeight, heightUnitOf, lengthUnitOf, loadStep, showLength, storeLength, weightUnitOf } from './services/units'
 import ExerciseThumb from './components/ExerciseThumb'
 import { mediaAttribution, mediaFor, photoCredit } from './data/exerciseDb'
+
+// charts (recharts) and the exercise library load on first visit, keeping the first screen light
+const Progress = lazy(() => import('./pages/Progress'))
+const Library = lazy(() => import('./pages/Library'))
 
 type ModalName = 'checkin' | 'coach' | 'settings' | 'food' | 'detail' | 'replace' | 'report' | 'calendar' | 'finishWorkout' | 'workoutDone' | 'nutritionPlan' | 'body' | null
 
@@ -264,6 +266,16 @@ export default function App() {
     setLoading(true)
     const todayStr = localDateString()
     if (cloudUser) saveDailyCheckin(cloudUser.id, checkin, todayStr).catch(() => {})
+    // once today's training has started, a new plan would wipe the logged sets and strand the timer
+    const started = data.workoutStartedAt || data.workoutFinishedAt || data.completedExercises.length
+      || Object.values(data.exerciseLogs || {}).some(log => log.reps || log.weight || log.sets?.some(set => set.doneAt || set.reps || set.weight))
+    if (started) {
+      update({ checkin, lastDailyPromptDate: todayStr })
+      alert(t('今天的训练已经开始，计划保持不变；新的状态已保存。'))
+      setModal(null)
+      setLoading(false)
+      return
+    }
     try {
       const plan = applyLoadMemory(await generateDailyPlan(data.profile, { foods: data.foods, weights: data.weightHistory, previousPlan: data.plan, recentLoads: data.loadMemory }, checkin, '根据我刚更新的今日状态重新生成今天的训练和有氧计划，recentLoads 是用户最近实际完成的重量和下次建议重量', ai, scheduleForDate(data, new Date())?.trainingType), data.loadMemory)
       // keep the calendar stable day to day; only plan a new week when fewer than 3 days are left
@@ -349,7 +361,7 @@ export default function App() {
   }
 
   return <div className="min-h-dvh overflow-x-hidden bg-[#e4e7ea]">
-    <main key={lang} className="mx-auto min-h-dvh w-full max-w-[min(430px,100dvw)] bg-paper px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] shadow-app sm:px-5">{renderPage()}</main>
+    <main key={lang} className="mx-auto min-h-dvh w-full max-w-[min(430px,100dvw)] bg-paper px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] shadow-app sm:px-5"><Suspense fallback={<div className="grid min-h-[50dvh] place-items-center text-sm text-black/35">{t('加载中…')}</div>}>{renderPage()}</Suspense></main>
     {planBusy && <div className="pointer-events-none fixed inset-x-0 top-[max(.75rem,env(safe-area-inset-top))] z-40 flex justify-center"><span className="flex items-center gap-2 rounded-full bg-ink px-4 py-2 text-xs text-white shadow-soft"><RefreshCw size={13} className="animate-spin" />{t('AI 正在按你的资料生成专属计划…')}</span></div>}
     <BottomNav tab={tab} onChange={setTab} onCoach={() => setModal('coach')} />
 

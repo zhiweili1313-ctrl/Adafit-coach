@@ -74,7 +74,6 @@ export type SessionAction =
   | { type: 'start' }
   | { type: 'startSet'; exerciseId: string }
   | { type: 'finishSet' }
-  | { type: 'skipRest' }
   | { type: 'focus'; exerciseId: string }
   | { type: 'cancelSet' }
   | { type: 'undoSet'; exerciseId: string; set: number }
@@ -105,7 +104,6 @@ export function sessionPatch(data: AppData, action: SessionAction, now = Date.no
   }
   if (action.type === 'start') return { workoutStartedAt: now, workoutEndedAt: undefined, workoutPhase: undefined }
   if (action.type === 'focus') return data.workoutPhase?.kind === 'set' ? {} : { workoutFocus: action.exerciseId }
-  if (action.type === 'skipRest') return { workoutPhase: undefined }
   if (action.type === 'startSet') {
     const exercise = data.plan.exercises.find(item => item.id === action.exerciseId)
     if (!exercise) return {}

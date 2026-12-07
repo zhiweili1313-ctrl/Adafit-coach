@@ -1,5 +1,8 @@
 /** English UI text, keyed by the Chinese source string (see i18n/index.ts). */
 export const en: Record<string, string> = {
+  "已记录 {n} 天": "Logged {n} days",
+  "加载中…": "Loading…",
+  "今天的训练已经开始，计划保持不变；新的状态已保存。": "Today's training has already started, so the plan stays as it is. Your new check-in is saved.",
   "AI 响应超时，请稍后再试": "AI took too long — please try again",
   "未做": "Not done",
   "正在计算你的目标…": "Working out your targets…",

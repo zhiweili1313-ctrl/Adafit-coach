@@ -38,7 +38,8 @@ export function useLang(): [Lang, (lang: Lang) => void] {
 export function t(source: string, vars?: Record<string, string | number>) {
   let text = current === 'en' ? (en[source] ?? source) : source
   if (vars) for (const [key, value] of Object.entries(vars)) text = text.split(`{${key}}`).join(String(value))
-  return text
+  // English counts: "1 sets" -> "1 set"
+  return current === 'en' ? text.replace(/(^|[^\d.])1 (set|rep|day|exercise|time|minute|hour|meal|week|session|workout)s\b/g, '$11 $2') : text
 }
 
 /**

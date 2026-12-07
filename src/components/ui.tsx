@@ -1,6 +1,6 @@
 import { t, tv } from '../i18n'
 import type { ReactNode } from 'react'
-import { ChevronRight, X } from 'lucide-react'
+import { X } from 'lucide-react'
 
 export function Card({ children, className = '', onClick }: { children: ReactNode; className?: string; onClick?: () => void }) {
   return <section onClick={onClick} className={`rounded-[26px] bg-white p-5 shadow-soft ${onClick ? 'cursor-pointer transition active:scale-[.99]' : ''} ${className}`}>{children}</section>
@@ -54,10 +54,6 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
   </header>
 }
 
-export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return <div className="mb-3 flex items-center justify-between gap-3"><h2 className="text-lg font-medium">{children}</h2>{action}</div>
-}
-
 export function IconButton({ children, onClick, title, dark = false, className = '' }: { children: ReactNode; onClick?: () => void; title: string; dark?: boolean; className?: string }) {
   return <button onClick={onClick} title={title} aria-label={title} className={`grid h-12 w-12 shrink-0 place-items-center rounded-full transition active:scale-95 ${dark ? 'bg-ink text-white' : 'bg-white text-ink shadow-soft'} ${className}`}>{children}</button>
 }
@@ -76,14 +72,6 @@ export function StatusPill({ tone, children }: { tone: 'done' | 'planned' | 'res
   }[tone]
   const dot = tone === 'planned' ? 'bg-[#8fbf7a]' : tone === 'rest' ? 'bg-black/25' : tone === 'todo' ? 'bg-ember' : ''
   return <span className={`inline-flex min-h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium ${styles}`}>{dot && <i className={`h-1.5 w-1.5 rounded-full ${dot}`} />}{children}</span>
-}
-
-export function ListButton({ icon, label, hint, onClick }: { icon: ReactNode; label: string; hint?: string; onClick?: () => void }) {
-  return <button onClick={onClick} className="flex min-h-14 w-full items-center gap-3 border-b border-black/6 py-3 text-left last:border-0">
-    <span className="grid h-9 w-9 place-items-center rounded-full bg-paper">{icon}</span>
-    <span className="min-w-0 flex-1"><strong className="block text-sm font-medium">{label}</strong>{hint && <small className="block truncate text-black/45">{hint}</small>}</span>
-    <ChevronRight size={18} className="text-black/25" />
-  </button>
 }
 
 export function Segmented<T extends string>({ options, value, onChange }: { options: T[]; value: T; onChange: (value: T) => void }) {

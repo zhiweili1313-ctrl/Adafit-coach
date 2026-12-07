@@ -62,7 +62,7 @@ export default function Progress({ data, onReport, onCalendar, onBodyMetrics }: 
 
     <div className="mt-3 grid grid-cols-2 gap-3">
       <Card className="!p-4"><span className="text-xs text-black/45">{t('腰围')}</span><p className="tabular mt-1 text-2xl">{lastWaist ? showLength(lastWaist.waist, lUnit) : '—'}<span className="ml-1 text-sm text-black/40">{lUnit}</span></p><p className="mt-1 text-xs text-black/45">{waistEntries.length > 1 ? t('较首次 {n} {u}', { n: `${waistChange > 0 ? '+' : ''}${showLength(waistChange, lUnit).toFixed(1)}`, u: lUnit }) : t('点“记录”添加腰围')}</p></Card>
-      <Card onClick={onCalendar} className="!p-4"><span className="flex items-center justify-between text-xs text-black/45">{t('本周均分')} <ChevronRight size={14} /></span><p className="tabular mt-1 text-2xl">{weekAverage}<span className="ml-1 text-sm text-black/40">{t('分')}</span></p><p className="mt-1 text-xs text-black/45">{t('已记录')} {recordedScores.length} {t('天')}</p></Card>
+      <Card onClick={onCalendar} className="!p-4"><span className="flex items-center justify-between text-xs text-black/45">{t('本周均分')} <ChevronRight size={14} /></span><p className="tabular mt-1 text-2xl">{weekAverage}<span className="ml-1 text-sm text-black/40">{t('分')}</span></p><p className="mt-1 text-xs text-black/45">{t('已记录 {n} 天', { n: recordedScores.length })}</p></Card>
     </div>
 
     <Card className="mt-3">
