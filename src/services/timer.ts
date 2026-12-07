@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AppData, ExerciseLog } from '../types'
+import type { AppData, Exercise, ExerciseLog, SetLog } from '../types'
 
 /** Current time, ticking every second while `active` (timers are stored as timestamps, so they survive reloads). */
 export function useNow(active: boolean) {
@@ -23,32 +23,39 @@ export function fmtClock(ms: number) {
   return h ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
 }
 
-/** Time spent on one exercise: finished stretches plus the one running now. */
-export function exerciseMs(log: ExerciseLog | undefined, now = Date.now()) {
-  if (!log) return 0
-  return (log.timeMs || 0) + (log.startedAt ? Math.max(0, now - log.startedAt) : 0)
-}
-
-/** Whole-workout time from the first Start to End workout (or now, while it runs). */
+/** Whole-workout time from Start to End workout (or now, while it runs). */
 export function workoutMs(data: Pick<AppData, 'workoutStartedAt' | 'workoutEndedAt'>, now = Date.now()) {
   if (!data.workoutStartedAt) return 0
   return Math.max(0, (data.workoutEndedAt || now) - data.workoutStartedAt)
 }
 
-/** Id of the exercise whose timer is running, if any. */
-export function runningExercise(logs: Record<string, ExerciseLog> | undefined) {
-  return Object.entries(logs || {}).find(([, log]) => log.startedAt)?.[0]
+/** Suggested rest between sets from the rep range: heavy low-rep work rests longer. */
+export function restTargetMs(exercise: Exercise) {
+  const top = Math.max(...(exercise.reps.match(/\d+/g) || ['10']).map(Number))
+  return (top <= 8 ? 120 : top <= 12 ? 90 : 60) * 1000
 }
 
-/** Stop a running exercise timer, folding the elapsed time into timeMs. */
-export function stopLog(log: ExerciseLog, now = Date.now()): ExerciseLog {
-  if (!log.startedAt) return log
-  return { ...log, timeMs: (log.timeMs || 0) + Math.max(0, now - log.startedAt), startedAt: undefined }
+/** Rows to show for an exercise: saved sets, or one empty row per planned set (older single-entry logs fill row 1). */
+export function setsOf(exercise: Exercise, log: ExerciseLog | undefined): SetLog[] {
+  if (log?.sets?.length) return log.sets
+  const rows: SetLog[] = Array.from({ length: Math.max(1, exercise.sets || 1) }, () => ({ reps: '', weight: '' }))
+  if (log && (log.weight || log.reps)) rows[0] = { reps: log.reps, weight: log.weight }
+  return rows
 }
 
-/** Every running exercise timer stopped. */
-export function stopAll(logs: Record<string, ExerciseLog> | undefined, now = Date.now()) {
-  return Object.fromEntries(Object.entries(logs || {}).map(([id, log]) => [id, stopLog(log, now)]))
+/** Index of the first set not yet finished with the timer, or -1 when all are. */
+export function nextSetIndex(exercise: Exercise, log: ExerciseLog | undefined) {
+  return setsOf(exercise, log).findIndex(set => !set.doneAt)
+}
+
+/**
+ * The exercise the session card works on: the one a set is running for, else the one the user
+ * opened last, else the first that isn't finished.
+ */
+export function targetExercise(data: AppData) {
+  const open = data.plan.exercises.filter(exercise => !data.completedExercises.includes(exercise.id) && nextSetIndex(exercise, data.exerciseLogs?.[exercise.id]) >= 0)
+  if (data.workoutPhase?.kind === 'set') return data.plan.exercises.find(exercise => exercise.id === data.workoutPhase!.exerciseId)
+  return open.find(exercise => exercise.id === data.workoutFocus) || open[0]
 }
 
 /** Perceived effort 0-10, worded like the scale on a sports watch. */
@@ -60,4 +67,38 @@ export function effortLabel(effort: number) {
   if (effort <= 8) return '吃力'
   if (effort === 9) return '非常吃力'
   return '极限'
+}
+
+export type SessionAction =
+  | { type: 'start' }
+  | { type: 'startSet'; exerciseId: string }
+  | { type: 'finishSet' }
+  | { type: 'skipRest' }
+  | { type: 'focus'; exerciseId: string }
+
+/** What a session button changes. Pure, so the page and App agree on the flow. */
+export function sessionPatch(data: AppData, action: SessionAction, now = Date.now()): Partial<AppData> {
+  if (action.type === 'start') return { workoutStartedAt: now, workoutEndedAt: undefined, workoutPhase: undefined }
+  if (action.type === 'focus') return data.workoutPhase?.kind === 'set' ? {} : { workoutFocus: action.exerciseId }
+  if (action.type === 'skipRest') return { workoutPhase: undefined }
+  if (action.type === 'startSet') {
+    const exercise = data.plan.exercises.find(item => item.id === action.exerciseId)
+    if (!exercise) return {}
+    const set = nextSetIndex(exercise, data.exerciseLogs?.[exercise.id])
+    if (set < 0) return {}
+    return { workoutStartedAt: data.workoutStartedAt || now, workoutEndedAt: undefined, workoutFocus: exercise.id, workoutPhase: { kind: 'set', exerciseId: exercise.id, set, since: now } }
+  }
+  // finishSet: stamp the set, tick the exercise off after its last set, then rest
+  const phase = data.workoutPhase
+  if (phase?.kind !== 'set') return {}
+  const exercise = data.plan.exercises.find(item => item.id === phase.exerciseId)
+  if (!exercise) return { workoutPhase: undefined }
+  const log = data.exerciseLogs?.[exercise.id] || { weight: '', reps: '', rpe: '' }
+  const sets = setsOf(exercise, log).map((set, i) => i === phase.set ? { ...set, doneAt: now, durationMs: now - phase.since } : set)
+  const allDone = sets.every(set => set.doneAt)
+  return {
+    exerciseLogs: { ...data.exerciseLogs, [exercise.id]: { ...log, sets } },
+    completedExercises: allDone && !data.completedExercises.includes(exercise.id) ? [...data.completedExercises, exercise.id] : data.completedExercises,
+    workoutPhase: { kind: 'rest', exerciseId: exercise.id, set: phase.set, since: now }
+  }
 }

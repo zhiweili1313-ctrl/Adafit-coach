@@ -23,7 +23,7 @@ import AccountGate from './components/AccountGate'
 import Schedule from './components/Schedule'
 import WorkoutDone from './components/WorkoutDone'
 import FinishWorkout from './components/FinishWorkout'
-import { stopAll, stopLog } from './services/timer'
+import { sessionPatch } from './services/timer'
 import { scheduleForDate } from './services/schedule'
 import { applyLoadMemory, progressFromToday } from './services/progression'
 import { PickerRow, Wheel, WheelGroup, range } from './components/Wheel'
@@ -99,6 +99,8 @@ function rollDataToToday(data: AppData, today = localDateString()): AppData {
     workoutStartedAt: undefined,
     workoutEndedAt: undefined,
     workoutStatus: undefined,
+    workoutPhase: undefined,
+    workoutFocus: undefined,
     dailyHistory: history
   }
 }
@@ -314,14 +316,7 @@ export default function App() {
 
   const renderPage = () => {
     if (tab === 'home') return <Home data={data} onTab={setTab} onCheckin={() => setModal('checkin')} onSettings={() => setModal('settings')} onCalendar={openCalendar} />
-    if (tab === 'workout') return <Workout data={data} onComplete={id => { const finishing = !data.completedExercises.includes(id); const log = data.exerciseLogs?.[id]; update({ completedExercises: finishing ? [...data.completedExercises, id] : data.completedExercises.filter(x => x !== id), ...(finishing && log?.startedAt ? { exerciseLogs: { ...data.exerciseLogs, [id]: stopLog(log) } } : {}) }) }} onStartWorkout={() => update({ workoutStartedAt: Date.now(), workoutEndedAt: undefined })} onExerciseTimer={(id, action) => setData(current => {
-      const now = Date.now()
-      const logs = current.exerciseLogs || {}
-      const log = logs[id] || { weight: '', reps: '', rpe: '' }
-      if (action === 'end') return { ...current, exerciseLogs: { ...logs, [id]: stopLog(log, now) }, completedExercises: current.completedExercises.includes(id) ? current.completedExercises : [...current.completedExercises, id] }
-      // one exercise at a time: starting this one stops whichever was running; the first start also starts the workout clock
-      return { ...current, workoutStartedAt: current.workoutStartedAt || now, exerciseLogs: { ...stopAll(logs, now), [id]: { ...log, startedAt: now } } }
-    })} onCompleteCardio={() => update({ completedCardio: !data.completedCardio })} onLiveFeedback={async message => {
+    if (tab === 'workout') return <Workout data={data} onComplete={id => update({ completedExercises: data.completedExercises.includes(id) ? data.completedExercises.filter(x => x !== id) : [...data.completedExercises, id] })} onSession={action => setData(current => ({ ...current, ...sessionPatch(current, action) }))} onCompleteCardio={() => update({ completedCardio: !data.completedCardio })} onLiveFeedback={async message => {
       const result = await analyzeLiveWorkoutFeedback(data.profile, data.plan, message, ai)
       if (result.exerciseId && (result.weight || result.sets || result.reps)) {
         const exercises = data.plan.exercises.map(exercise => exercise.id === result.exerciseId ? { ...exercise, weight: result.weight || exercise.weight, sets: result.sets || exercise.sets, reps: result.reps || exercise.reps } : exercise)
@@ -426,7 +421,7 @@ export default function App() {
       const todayStr = localDateString()
       const learned = progressFromToday(data, weightUnitOf(data.profile), todayStr)
       const endedAt = data.workoutStartedAt ? data.workoutStartedAt + (status.durationMs || 0) : undefined
-      update({ workoutFinishedAt: finishedAt, workoutFeedback: feedback, workoutStatus: status, workoutEndedAt: endedAt, exerciseLogs: stopAll(data.exerciseLogs, endedAt), loadMemory: { ...(data.loadMemory || {}), ...learned }, weeklySchedule: data.weeklySchedule.map(day => day.date === todayStr ? { ...day, status: 'completed' as const } : day) })
+      update({ workoutFinishedAt: finishedAt, workoutFeedback: feedback, workoutStatus: status, workoutEndedAt: endedAt, workoutPhase: undefined, loadMemory: { ...(data.loadMemory || {}), ...learned }, weeklySchedule: data.weeklySchedule.map(day => day.date === todayStr ? { ...day, status: 'completed' as const } : day) })
       if (cloudUser) saveWorkoutSession(cloudUser.id, { sessionDate: todayStr, status: 'completed', plan: data.plan, completedExercises: data.completedExercises, completedCardio: data.completedCardio, feedback }).catch(() => {})
       setCoachReply('')
       setModal('workoutDone')

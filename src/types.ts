@@ -139,6 +139,9 @@ export interface NutritionPlan {
 export interface SetLog {
   reps: string
   weight: string
+  /** Set timer: when this set was finished (epoch ms) and how long it took. */
+  doneAt?: number
+  durationMs?: number
 }
 
 export interface ExerciseLog {
@@ -148,9 +151,6 @@ export interface ExerciseLog {
   rpe: string
   /** Per-set entries (newer). Missing on logs saved before set-by-set logging. */
   sets?: SetLog[]
-  /** Timer: finished time in ms, and when the running stretch started (epoch ms) while it runs. */
-  timeMs?: number
-  startedAt?: number
 }
 
 /** How the user rated a finished workout (the Whoop-style check-out). */
@@ -197,6 +197,10 @@ export interface AppData {
   workoutStartedAt?: number
   workoutEndedAt?: number
   workoutStatus?: WorkoutStatus
+  /** Live session state: a set running, or the rest after one (since = epoch ms). */
+  workoutPhase?: { kind: 'set' | 'rest'; exerciseId: string; set: number; since: number }
+  /** Exercise the user opened during the session; the next set comes from it. */
+  workoutFocus?: string
   favoriteExercises: string[]
   /** Last lifted and next suggested weight per exercise name, learned from logged sets. */
   loadMemory?: Record<string, { top: number; next: number; unit: 'kg' | 'lb'; date: string }>

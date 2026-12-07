@@ -18,10 +18,10 @@ function effortColor(effort: number) {
 
 /**
  * End-of-workout check-out, in the spirit of Whoop's activity rating: the timer's total, one tap
- * for effort on a 0-10 scale, one tap for how you feel, optional sore spots and a note.
+ * effort slider 0-10 (number and wording follow the thumb), one tap for how you feel, optional sore spots and a note.
  */
 export default function FinishWorkout({ data, onSave, onClose }: { data: AppData; onSave: (status: WorkoutStatus, feedback: string) => void; onClose: () => void }) {
-  const [effort, setEffort] = useState<number | null>(null)
+  const [effort, setEffort] = useState(5)
   const [feel, setFeel] = useState('')
   const [sore, setSore] = useState<string[]>([])
   const [note, setNote] = useState('')
@@ -31,7 +31,6 @@ export default function FinishWorkout({ data, onSave, onClose }: { data: AppData
   const sets = Object.values(data.exerciseLogs || {}).reduce((sum, log) => sum + (log.sets || []).filter(set => set.reps || set.weight).length, 0)
 
   const save = () => {
-    if (effort === null) return
     const status: WorkoutStatus = { effort, feel, sore, note: note.trim() || undefined, durationMs: durationMs || undefined }
     // the feedback line goes to the AI review and the cloud log, so it stays in Chinese
     const feedback = [
@@ -53,18 +52,15 @@ export default function FinishWorkout({ data, onSave, onClose }: { data: AppData
     </div>
 
     <h3 className="mt-5 text-sm font-medium">{t('这次训练有多累？')}</h3>
-    <div className="mt-2 rounded-[20px] bg-white p-4 shadow-soft">
-      <div className="flex items-baseline gap-2">
-        <strong className="tabular text-4xl font-normal" style={{ color: effort === null ? 'rgba(0,0,0,.2)' : effortColor(effort) }}>{effort ?? '–'}</strong>
-        <span className="text-sm text-black/45">/ 10</span>
-        <span className="ml-auto text-sm font-medium">{effort === null ? <span className="font-normal text-black/35">{t('点一下打分')}</span> : t(effortLabel(effort))}</span>
+    <div className="mt-2 rounded-[20px] bg-white px-4 pb-3 pt-4 shadow-soft">
+      <div className="flex items-end justify-center gap-2">
+        <strong className="tabular text-[56px] font-normal leading-none transition-colors" style={{ color: effortColor(effort) }}>{effort}</strong>
+        <span className="mb-1.5 text-sm text-black/35">/ 10</span>
       </div>
-      <div className="mt-3 grid grid-cols-11 gap-1" role="radiogroup" aria-label={t('努力程度')}>
-        {Array.from({ length: 11 }, (_, n) => <button key={n} role="radio" aria-checked={effort === n} aria-label={`${n}`} onClick={() => setEffort(n)}
-          className={`tabular h-10 rounded-lg text-xs transition active:scale-90 ${effort !== null && n <= effort ? 'text-white' : 'bg-paper text-black/45'}`}
-          style={effort !== null && n <= effort ? { background: effortColor(n) } : undefined}>{n}</button>)}
-      </div>
-      <div className="mt-1.5 flex justify-between text-[10px] text-black/35"><span>{t('非常轻松')}</span><span>{t('适中')}</span><span>{t('极限')}</span></div>
+      <p className="mt-1 text-center text-base font-medium transition-colors" style={{ color: effortColor(effort) }} aria-live="polite">{t(effortLabel(effort))}</p>
+      <input type="range" min={0} max={10} step={1} value={effort} onChange={event => setEffort(Number(event.target.value))} aria-label={t('努力程度')} aria-valuetext={`${effort} · ${t(effortLabel(effort))}`}
+        className="effort-range mt-3 w-full" style={{ ['--fill' as string]: `${effort * 10}%`, ['--tone' as string]: effortColor(effort) }} />
+      <div className="mt-1 flex justify-between text-[10px] text-black/35"><span>0</span><span>{t('适中')}</span><span>10</span></div>
     </div>
 
     <h3 className="mt-5 text-sm font-medium">{t('现在感觉怎么样？')}</h3>
@@ -79,7 +75,7 @@ export default function FinishWorkout({ data, onSave, onClose }: { data: AppData
     <button onClick={() => setNoteOpen(value => !value)} className="mt-4 flex items-center gap-1 text-xs text-black/45">{t('补充一句（可不填）')}<ChevronDown size={13} className={noteOpen ? 'rotate-180' : ''} /></button>
     {noteOpen && <textarea autoFocus className={`${fieldClass} mt-2 min-h-20 py-3`} value={note} onChange={event => setNote(event.target.value)} placeholder={t('哪些动作太重、没感觉或不舒服？整体难度如何？下次是否想加重量？')} />}
 
-    <button disabled={effort === null} onClick={save} className={`${primaryButton} mt-5 w-full disabled:opacity-35`}>{t('保存训练')}</button>
+    <button onClick={save} className={`${primaryButton} mt-5 w-full`}>{t('保存训练')}</button>
     <p className="mt-2 text-center text-[11px] text-black/35">{t('下次的训练量会参考你的打分和感受')}</p>
   </Modal>
 }
