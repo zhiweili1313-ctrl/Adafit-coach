@@ -1,5 +1,5 @@
 import { t, tv } from '../i18n'
-import { Activity, ArrowUp, Bot, Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Dumbbell, Info, Lightbulb, Plus, RefreshCw, Repeat2, TrendingDown, X } from 'lucide-react'
+import { Activity, ArrowUp, Bot, Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Dumbbell, Info, Lightbulb, Play, Plus, RefreshCw, Repeat2, Square, Timer, TrendingDown, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { AppData, Exercise, ExerciseLog, SetLog } from '../types'
@@ -7,6 +7,7 @@ import { Modal, primaryButton } from '../components/ui'
 import ExerciseThumb from '../components/ExerciseThumb'
 import { loadExerciseDb, mediaFor } from '../data/exerciseDb'
 import { convertLoad, weightUnitOf } from '../services/units'
+import { exerciseMs, fmtClock, runningExercise, useNow, workoutMs } from '../services/timer'
 
 const emptyLog: ExerciseLog = { weight: '', reps: '', rpe: '' }
 
@@ -29,7 +30,7 @@ function withSets(log: ExerciseLog, sets: SetLog[]): ExerciseLog {
  * to a single row (thumbnail, name, sets done); expanded it shows the plan hint, a set-by-set
  * reps/weight table with add/remove, RPE, and Lighter / Swap / How-to. Tap the circle to finish.
  */
-export default function Workout({ data, onComplete, onCompleteCardio, onLowerWeight, onReplace, onDetail, onLiveFeedback, onFinish, onLogChange }: { data: AppData; onComplete: (id: string) => void; onCompleteCardio: () => void; onLowerWeight: (exercise: Exercise) => void; onReplace: (exercise: Exercise) => void; onDetail: (exercise: Exercise) => void; onLiveFeedback: (message: string) => Promise<string>; onFinish: () => void; onLogChange: (id: string, log: ExerciseLog) => void }) {
+export default function Workout({ data, onComplete, onCompleteCardio, onLowerWeight, onReplace, onDetail, onLiveFeedback, onFinish, onLogChange, onStartWorkout, onExerciseTimer }: { data: AppData; onStartWorkout: () => void; onExerciseTimer: (id: string, action: 'start' | 'end') => void; onComplete: (id: string) => void; onCompleteCardio: () => void; onLowerWeight: (exercise: Exercise) => void; onReplace: (exercise: Exercise) => void; onDetail: (exercise: Exercise) => void; onLiveFeedback: (message: string) => Promise<string>; onFinish: () => void; onLogChange: (id: string, log: ExerciseLog) => void }) {
   const exercises = data.plan.exercises
   const firstOpen = exercises.find(exercise => !data.completedExercises.includes(exercise.id))?.id
   const [openIds, setOpenIds] = useState<string[]>(firstOpen ? [firstOpen] : [])
@@ -47,6 +48,11 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
   const allOpen = total > 0 && openIds.length === total
   const unit = weightUnitOf(data.profile)
   const finished = Boolean(data.workoutFinishedAt)
+  const started = Boolean(data.workoutStartedAt)
+  const runningId = runningExercise(data.exerciseLogs)
+  const running = exercises.find(exercise => exercise.id === runningId)
+  const now = useNow(started && !finished)
+  const elapsed = workoutMs(data, now)
 
   const toggleOpen = (id: string) => setOpenIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
 
@@ -78,7 +84,20 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
       <button onClick={() => setCoachOpen(true)} className="flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-ink px-4 text-sm text-white active:scale-95"><Bot size={16} />{t('问教练')}</button>
     </header>
 
-    {finished && <button onClick={onFinish} className="mb-3 flex w-full items-center gap-3 rounded-[20px] bg-ember px-4 py-3 text-left text-white shadow-soft active:scale-[.99]"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/20"><Check size={18} strokeWidth={2.6} /></span><span className="min-w-0 flex-1"><strong className="block font-medium">{t('今日训练已完成并保存')}</strong><small className="text-white/75">{t('点这里查看今日总结')}</small></span></button>}
+    {!finished && total > 0 && (started
+      ? <section className="sticky top-2 z-20 mb-3 flex items-center gap-3 rounded-[20px] bg-ink px-4 py-3 text-white shadow-soft">
+        <span className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10"><Timer size={17} /><i className="absolute right-0.5 top-0.5 h-2 w-2 animate-pulse rounded-full bg-ember" /></span>
+        <span className="min-w-0 flex-1">
+          <strong className="tabular block text-xl font-normal leading-6" aria-live="off">{fmtClock(elapsed)}</strong>
+          <small className="block truncate text-white/55">{running ? `${tv(running.name)} · ${fmtClock(exerciseMs(data.exerciseLogs?.[running.id], now))}` : t('选一个动作点开始')}</small>
+        </span>
+        <button onClick={onFinish} className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-medium text-ink active:scale-95"><Square size={13} fill="currentColor" />{t('结束')}</button>
+      </section>
+      : <button onClick={onStartWorkout} className="mb-3 flex w-full items-center gap-3 rounded-[20px] bg-ink px-4 py-3.5 text-left text-white shadow-soft active:scale-[.99]">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ember"><Play size={18} fill="currentColor" /></span>
+        <span className="min-w-0 flex-1"><strong className="block font-medium">{t('开始训练')}</strong><small className="text-white/55">{t('开始计时，每个动作的用时也会单独记录')}</small></span>
+      </button>)}
+    {finished && <button onClick={onFinish} className="mb-3 flex w-full items-center gap-3 rounded-[20px] bg-ember px-4 py-3 text-left text-white shadow-soft active:scale-[.99]"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/20"><Check size={18} strokeWidth={2.6} /></span><span className="min-w-0 flex-1"><strong className="block font-medium">{t('今日训练已完成并保存')}</strong><small className="text-white/75">{elapsed ? `${t('用时')} ${fmtClock(elapsed)} · ` : ''}{t('点这里查看今日总结')}</small></span></button>}
     <section className="mb-3 rounded-[20px] bg-white px-4 py-3 shadow-soft">
       {total > 0 && <div className="flex items-center gap-3">
         <span className="tabular shrink-0 text-lg">{done}<span className="text-sm text-black/35">/{total}</span></span>
@@ -107,6 +126,8 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
       const saveSets = (next: SetLog[]) => onLogChange(exercise.id, withSets(log, next))
       const editSet = (row: number, patch: Partial<SetLog>) => saveSets(sets.map((set, i) => i === row ? { ...set, ...patch } : set))
       const thumb = mediaFor(exercise).image
+      const isRunning = runningId === exercise.id
+      const spent = exerciseMs(log, now)
       return <section key={exercise.id} className="overflow-hidden rounded-[22px] bg-white shadow-soft">
         <div className="flex items-center gap-3 p-2 pr-3">
           <div className="relative shrink-0">
@@ -118,11 +139,14 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
               <strong className={`block truncate font-medium ${completed ? 'text-black/40 line-through decoration-black/20' : ''}`}>{tv(exercise.name)}</strong>
               <small className="block truncate text-black/45">{t('{n} 组', { n: sets.length })} × {exercise.reps} · {t('建议')} {convertLoad(exercise.weight, unit)}{filled ? <span className="text-ember"> · {t('已记 {n} 组', { n: filled })}</span> : ''}</small>
             </span>
-            <ChevronDown size={18} className={`shrink-0 text-black/30 transition ${expanded ? 'rotate-180' : ''}`} />
+            {isRunning ? <span className="tabular shrink-0 rounded-full bg-ember/10 px-2 py-0.5 text-xs text-ember">{fmtClock(spent)}</span> : <>{spent ? <span className="tabular shrink-0 rounded-full bg-paper px-2 py-0.5 text-xs text-black/45">{fmtClock(spent)}</span> : null}<ChevronDown size={18} className={`shrink-0 text-black/30 transition ${expanded ? 'rotate-180' : ''}`} /></>}
           </button>
         </div>
 
         {expanded && <div className="border-t border-black/[.05] px-3 pb-3 pt-2">
+          {!finished && (isRunning
+            ? <button onClick={() => onExerciseTimer(exercise.id, 'end')} className="mb-2 flex min-h-12 w-full items-center gap-3 rounded-2xl bg-ember px-4 text-left text-white active:scale-[.99]"><Square size={15} fill="currentColor" /><span className="flex-1 text-sm font-medium">{t('结束这个动作')}</span><span className="tabular text-lg">{fmtClock(spent)}</span></button>
+            : <button onClick={() => onExerciseTimer(exercise.id, 'start')} className="mb-2 flex min-h-12 w-full items-center gap-3 rounded-2xl bg-paper px-4 text-left active:scale-[.99]"><Play size={15} fill="currentColor" className="text-ember" /><span className="flex-1 text-sm font-medium">{spent ? t('继续计时') : t('开始这个动作')}</span>{spent ? <span className="tabular text-sm text-black/45">{fmtClock(spent)}</span> : null}</button>)}
           <p className="tabular px-1 text-[11px] text-black/45">{t('建议重量')} {convertLoad(exercise.weight, unit)} · {t('上次')} {convertLoad(exercise.lastWeight, unit)} · {t('目标 RPE')} 7-8</p>
           <div className="mt-2 grid grid-cols-[28px_1fr_1fr_32px] items-center gap-x-2 gap-y-1.5 text-[10px] uppercase tracking-wide text-black/40">
             <span />
@@ -151,7 +175,7 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
     </section>}
     </div></>}
 
-    <button onClick={onFinish} className={`${primaryButton} mt-4 w-full`}>{finished ? t('查看今日总结') : done === total && total > 0 ? t('全部完成，结束并保存') : t('结束并保存训练')}</button>
+    <button onClick={onFinish} className={`${primaryButton} mt-4 w-full`}>{finished ? t('查看今日总结') : done === total && total > 0 ? t('全部完成，结束训练') : t('结束训练')}</button>
     <p className="mt-2 text-center text-[11px] text-black/35">{t('点缩略图上的圆圈完成动作，点动作名展开按组记录')}</p>
 
     {coachOpen && <Modal title={t('训练实时反馈')} onClose={() => setCoachOpen(false)}>

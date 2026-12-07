@@ -148,6 +148,20 @@ export interface ExerciseLog {
   rpe: string
   /** Per-set entries (newer). Missing on logs saved before set-by-set logging. */
   sets?: SetLog[]
+  /** Timer: finished time in ms, and when the running stretch started (epoch ms) while it runs. */
+  timeMs?: number
+  startedAt?: number
+}
+
+/** How the user rated a finished workout (the Whoop-style check-out). */
+export interface WorkoutStatus {
+  /** Perceived effort 0-10. */
+  effort: number
+  /** Chinese source text, shown with tv(). */
+  feel: string
+  sore: string[]
+  note?: string
+  durationMs?: number
 }
 
 export interface DailyHistoryEntry {
@@ -162,6 +176,10 @@ export interface DailyHistoryEntry {
   /** Time the workout was finished with "结束并保存". */
   workoutFinishedAt?: string
   workoutFeedback?: string
+  /** Workout timer (epoch ms): first Start, and End workout. */
+  workoutStartedAt?: number
+  workoutEndedAt?: number
+  workoutStatus?: WorkoutStatus
 }
 
 export interface AppData {
@@ -175,6 +193,10 @@ export interface AppData {
   /** Set when today's workout was finished and saved (cleared at midnight roll-over). */
   workoutFinishedAt?: string
   workoutFeedback?: string
+  /** Workout timer (epoch ms): first Start, and End workout. */
+  workoutStartedAt?: number
+  workoutEndedAt?: number
+  workoutStatus?: WorkoutStatus
   favoriteExercises: string[]
   /** Last lifted and next suggested weight per exercise name, learned from logged sets. */
   loadMemory?: Record<string, { top: number; next: number; unit: 'kg' | 'lb'; date: string }>

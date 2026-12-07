@@ -1,3 +1,4 @@
+import { workoutMs } from './timer'
 import type { AppData, Checkin, DailyHistoryEntry, DailyPlan, FoodLog, ScheduleDay } from '../types'
 import { localDateString, localWeekday, parseLocalDate } from './dateUtils'
 import { dailyScore } from './ruleEngine'
@@ -18,6 +19,8 @@ export interface DayView {
   completedCardio: boolean
   /** true once the day's workout was finished with "结束并保存". */
   workoutFinished: boolean
+  /** Timed workout length in ms, when the timer was used. */
+  workoutMs?: number
   /** true when the day reached its goal (history score >= 80, or today's full checklist). */
   completed: boolean
   /** true when something was actually recorded for that day. */
@@ -70,6 +73,7 @@ export function dayView(data: AppData, date: Date): DayView {
       plan: data.plan, foods, checkin: data.checkin,
       completedExercises: data.completedExercises, completedCardio: data.completedCardio,
       workoutFinished: Boolean(data.workoutFinishedAt),
+      workoutMs: data.workoutFinishedAt ? workoutMs(data) : undefined,
       completed: todayGoalReached(data) || score >= 80,
       hasRecord,
       score,
@@ -82,6 +86,7 @@ export function dayView(data: AppData, date: Date): DayView {
     plan: history.plan, foods: history.foods, checkin: history.checkin,
     completedExercises: history.completedExercises, completedCardio: history.completedCardio,
     workoutFinished: Boolean(history.workoutFinishedAt),
+    workoutMs: workoutMs(history),
     completed: history.score >= 80, hasRecord: true, score: history.score, progress: Math.min(1, history.score / 100)
   }
   return {

@@ -1,10 +1,11 @@
 import { t, tv } from '../i18n'
-import { CalendarDays, Check, Circle, House, RefreshCw, RotateCcw, Sparkles } from 'lucide-react'
+import { CalendarDays, Check, Circle, Flame, House, RefreshCw, RotateCcw, Sparkles, Timer } from 'lucide-react'
 import type { AppData } from '../types'
 import { localDateString, parseLocalDate } from '../services/dateUtils'
 import { scheduleForDate } from '../services/schedule'
 import { weightUnitOf } from '../services/units'
 import { nextLoad } from '../services/progression'
+import { effortLabel, exerciseMs, fmtClock, workoutMs } from '../services/timer'
 
 /**
  * Full-screen summary shown after "结束并保存": what was done today, what is left of today's plan,
@@ -19,9 +20,11 @@ export default function WorkoutDone({ data, coachNote, loading, onClose, onCalen
     const sets = (logs[exercise.id]?.sets || []).filter(set => set.reps || set.weight)
     const volume = sets.reduce((sum, set) => sum + (Number.parseFloat(set.reps) || 0) * (Number.parseFloat(set.weight) || 0), 0)
     const top = Math.max(0, ...sets.map(set => Number.parseFloat(set.weight) || 0))
-    return { exercise, sets: sets.length, volume, top, done: data.completedExercises.includes(exercise.id) }
+    return { exercise, sets: sets.length, volume, top, ms: exerciseMs(logs[exercise.id]), done: data.completedExercises.includes(exercise.id) }
   })
   const changes = plan.exercises.map(exercise => ({ exercise, record: nextLoad(exercise, logs[exercise.id], unit, today) })).filter(item => item.record)
+  const duration = workoutMs(data)
+  const status = data.workoutStatus
   const setsLogged = rows.reduce((sum, row) => sum + row.sets, 0)
   const volume = Math.round(rows.reduce((sum, row) => sum + row.volume, 0))
   const foods = data.foods.filter(food => (food.loggedDate || today) === today)
@@ -44,6 +47,10 @@ export default function WorkoutDone({ data, coachNote, loading, onClose, onCalen
         <div className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-ember text-white shadow-[0_12px_30px_rgba(241,90,34,.35)]"><Check size={40} strokeWidth={2.6} /></div>
         <h1 className="mt-4 text-[28px] font-normal tracking-tight">{allDone ? t('今日计划全部完成') : t('今日训练完成')}</h1>
         <p className="mt-1 text-sm text-black/50">{tv(plan.focus)} · {t('已保存到日程')}</p>
+        {(duration > 0 || status) && <div className="mt-3 flex justify-center gap-2 text-sm">
+          {duration > 0 && <span className="tabular flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 shadow-soft"><Timer size={14} className="text-black/40" />{fmtClock(duration)}</span>}
+          {status && <span className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 shadow-soft"><Flame size={14} className="text-ember" />{t('努力程度')} <b className="tabular font-medium">{status.effort}/10</b> <span className="text-black/45">{t(effortLabel(status.effort))}</span></span>}
+        </div>}
       </div>
 
       <div className="mt-6 grid grid-cols-3 gap-2 text-center">
@@ -56,7 +63,7 @@ export default function WorkoutDone({ data, coachNote, loading, onClose, onCalen
         {rows.map(row => <div key={row.exercise.id} className="flex items-center gap-3 border-b border-black/[.05] py-2 text-sm last:border-0">
           {row.done ? <Check size={16} className="shrink-0 text-ember" /> : <Circle size={16} className="shrink-0 text-black/20" />}
           <span className={`min-w-0 flex-1 truncate ${row.done ? '' : 'text-black/40'}`}>{tv(row.exercise.name)}</span>
-          <span className="tabular shrink-0 text-xs text-black/45">{row.sets ? t('{n} 组', { n: row.sets }) : t('未记录')}{row.top ? ` · ${row.top} ${unit}` : ''}</span>
+          <span className="tabular shrink-0 text-xs text-black/45">{row.sets ? t('{n} 组', { n: row.sets }) : t('未记录')}{row.top ? ` · ${row.top} ${unit}` : ''}{row.ms ? ` · ${fmtClock(row.ms)}` : ''}</span>
         </div>)}
       </section>}
 

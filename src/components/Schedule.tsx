@@ -114,7 +114,7 @@ function DaySummary({ day, onCheckin, onAddMeal, onOpenWorkout, onWater, water }
   return <section className="mt-1 rounded-[26px] bg-white p-5 shadow-soft">
     <div className="flex items-start justify-between gap-3"><div className="min-w-0"><small className="text-black/45">{formatLocalDate(parseLocalDate(day.date), { month: 'long', day: 'numeric', weekday: 'long' })}</small><h3 className="mt-0.5 truncate text-xl font-normal">{focus}</h3></div>{status}</div>
     <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-      <Stat label="力量" value={day.workoutFinished ? t('已完成') : day.kind === 'past' && !plan ? '—' : plan ? `${day.completedExercises.length}/${plan.exercises.length}` : day.schedule && !day.isRest ? t('{n}分钟', { n: day.schedule.duration }) : '—'} />
+      <Stat label="力量" value={day.workoutFinished ? (day.workoutMs ? t('{n}分钟', { n: Math.max(1, Math.round(day.workoutMs / 60000)) }) : t('已完成')) : day.kind === 'past' && !plan ? '—' : plan ? `${day.completedExercises.length}/${plan.exercises.length}` : day.schedule && !day.isRest ? t('{n}分钟', { n: day.schedule.duration }) : '—'} />
       <Stat label="有氧" value={day.kind === 'past' && !plan ? '—' : plan ? (plan.cardio.enabled ? (day.completedCardio ? t('已完成') : t('{n}分钟', { n: plan.cardio.duration })) : t('无')) : day.schedule?.cardioMinutes ? t('{n}分钟', { n: day.schedule.cardioMinutes }) : t('无')} />
       <Stat label="评分" value={score !== null ? String(score) : '—'} />
     </div>

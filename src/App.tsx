@@ -22,6 +22,8 @@ import { squareImage } from './services/image'
 import AccountGate from './components/AccountGate'
 import Schedule from './components/Schedule'
 import WorkoutDone from './components/WorkoutDone'
+import FinishWorkout from './components/FinishWorkout'
+import { stopAll, stopLog } from './services/timer'
 import { scheduleForDate } from './services/schedule'
 import { applyLoadMemory, progressFromToday } from './services/progression'
 import { PickerRow, Wheel, WheelGroup, range } from './components/Wheel'
@@ -69,7 +71,7 @@ function dailyHistoryEntry(data: AppData, date: string): DailyHistoryEntry {
     plan: data.plan,
     score,
     exerciseLogs: data.exerciseLogs || {},
-    ...(data.workoutFinishedAt ? { workoutFinishedAt: data.workoutFinishedAt, workoutFeedback: data.workoutFeedback } : {})
+    ...(data.workoutFinishedAt ? { workoutFinishedAt: data.workoutFinishedAt, workoutFeedback: data.workoutFeedback, workoutStartedAt: data.workoutStartedAt, workoutEndedAt: data.workoutEndedAt, workoutStatus: data.workoutStatus } : {})
   }
 }
 
@@ -94,6 +96,9 @@ function rollDataToToday(data: AppData, today = localDateString()): AppData {
     exerciseLogs: {},
     workoutFinishedAt: undefined,
     workoutFeedback: undefined,
+    workoutStartedAt: undefined,
+    workoutEndedAt: undefined,
+    workoutStatus: undefined,
     dailyHistory: history
   }
 }
@@ -309,7 +314,14 @@ export default function App() {
 
   const renderPage = () => {
     if (tab === 'home') return <Home data={data} onTab={setTab} onCheckin={() => setModal('checkin')} onSettings={() => setModal('settings')} onCalendar={openCalendar} />
-    if (tab === 'workout') return <Workout data={data} onComplete={id => update({ completedExercises: data.completedExercises.includes(id) ? data.completedExercises.filter(x => x !== id) : [...data.completedExercises, id] })} onCompleteCardio={() => update({ completedCardio: !data.completedCardio })} onLiveFeedback={async message => {
+    if (tab === 'workout') return <Workout data={data} onComplete={id => { const finishing = !data.completedExercises.includes(id); const log = data.exerciseLogs?.[id]; update({ completedExercises: finishing ? [...data.completedExercises, id] : data.completedExercises.filter(x => x !== id), ...(finishing && log?.startedAt ? { exerciseLogs: { ...data.exerciseLogs, [id]: stopLog(log) } } : {}) }) }} onStartWorkout={() => update({ workoutStartedAt: Date.now(), workoutEndedAt: undefined })} onExerciseTimer={(id, action) => setData(current => {
+      const now = Date.now()
+      const logs = current.exerciseLogs || {}
+      const log = logs[id] || { weight: '', reps: '', rpe: '' }
+      if (action === 'end') return { ...current, exerciseLogs: { ...logs, [id]: stopLog(log, now) }, completedExercises: current.completedExercises.includes(id) ? current.completedExercises : [...current.completedExercises, id] }
+      // one exercise at a time: starting this one stops whichever was running; the first start also starts the workout clock
+      return { ...current, workoutStartedAt: current.workoutStartedAt || now, exerciseLogs: { ...stopAll(logs, now), [id]: { ...log, startedAt: now } } }
+    })} onCompleteCardio={() => update({ completedCardio: !data.completedCardio })} onLiveFeedback={async message => {
       const result = await analyzeLiveWorkoutFeedback(data.profile, data.plan, message, ai)
       if (result.exerciseId && (result.weight || result.sets || result.reps)) {
         const exercises = data.plan.exercises.map(exercise => exercise.id === result.exerciseId ? { ...exercise, weight: result.weight || exercise.weight, sets: result.sets || exercise.sets, reps: result.reps || exercise.reps } : exercise)
@@ -408,12 +420,13 @@ export default function App() {
     {modal === 'report' && <ReportModal data={data} cloudUserId={cloudUser?.id} onClose={() => setModal(null)} />}
     {modal === 'nutritionPlan' && <Modal title={t('今日饮食计划')} onClose={() => setModal(null)}>{loading || !nutritionPlan ? <div className="grid min-h-48 place-items-center text-center text-sm text-black/45"><div><RefreshCw className="mx-auto mb-3 animate-spin" />{t('AI 正在结合你的目标生成')}</div></div> : <div><Card className="!bg-ink text-white"><small className="font-medium text-lime">{t('目标身材')}</small><h3 className="mt-2 text-lg font-medium">{data.profile.desiredResult}</h3><p className="mt-2 text-sm leading-6 text-white/65">{nutritionPlan.summary}</p></Card><div className="mt-4 space-y-2">{nutritionPlan.meals.map(meal => <Card key={tv(meal.meal)}><div className="flex items-center justify-between gap-3"><strong>{tv(meal.meal)}</strong><span className="text-right text-xs font-medium text-cobalt">{meal.targetCalories} kcal · {meal.targetProtein}{t('g 蛋白')}</span></div><p className="mt-2 text-sm leading-6 text-black/55">{meal.suggestion}</p></Card>)}</div><Card className="mt-4 !bg-mist"><strong className="text-sm text-cobalt">{t('今日注意')}</strong>{nutritionPlan.tips.map(tip => <p key={tv(tip)} className="mt-2 text-sm text-black/60">· {tv(tip)}</p>)}</Card></div>}</Modal>}
     {modal === 'calendar' && <Schedule data={data} initialDate={calendarDate} loading={loading} onClose={() => setModal(null)} onAddMeal={meal => openFood(meal, true)} onOpenWorkout={() => { setModal(null); setTab('workout') }} onCheckin={() => setModal('checkin')} onWater={() => update({ checkin: { ...data.checkin, waterMl: data.checkin.waterMl + 250 } })} onRegenerate={async () => { setLoading(true); try { const weeklySchedule = await generateSevenDaySchedule(data.profile, data.checkin, { foodCount: data.foods.length, latestWeight: data.weightHistory[data.weightHistory.length - 1] }, ai); update({ weeklySchedule }) } catch (error) { setCoachReply(error instanceof Error ? error.message : t('AI 日历生成失败')) } finally { setLoading(false) } }} />}
-    {modal === 'finishWorkout' && <FinishWorkoutModal onClose={() => setModal(null)} onSave={feedback => {
+    {modal === 'finishWorkout' && <FinishWorkout data={data} onClose={() => setModal(null)} onSave={(status, feedback) => {
       // save right away; the AI review runs afterwards and only adds a note
       const finishedAt = localDateTimeString()
       const todayStr = localDateString()
       const learned = progressFromToday(data, weightUnitOf(data.profile), todayStr)
-      update({ workoutFinishedAt: finishedAt, workoutFeedback: feedback, loadMemory: { ...(data.loadMemory || {}), ...learned }, weeklySchedule: data.weeklySchedule.map(day => day.date === todayStr ? { ...day, status: 'completed' as const } : day) })
+      const endedAt = data.workoutStartedAt ? data.workoutStartedAt + (status.durationMs || 0) : undefined
+      update({ workoutFinishedAt: finishedAt, workoutFeedback: feedback, workoutStatus: status, workoutEndedAt: endedAt, exerciseLogs: stopAll(data.exerciseLogs, endedAt), loadMemory: { ...(data.loadMemory || {}), ...learned }, weeklySchedule: data.weeklySchedule.map(day => day.date === todayStr ? { ...day, status: 'completed' as const } : day) })
       if (cloudUser) saveWorkoutSession(cloudUser.id, { sessionDate: todayStr, status: 'completed', plan: data.plan, completedExercises: data.completedExercises, completedCardio: data.completedCardio, feedback }).catch(() => {})
       setCoachReply('')
       setModal('workoutDone')
@@ -428,7 +441,7 @@ export default function App() {
         .catch(() => setCoachReply(''))
         .finally(() => setLoading(false))
     }} />}
-    {modal === 'workoutDone' && <WorkoutDone data={data} coachNote={coachReply} loading={loading} onClose={() => setModal(null)} onCalendar={() => openCalendar(localDateString())} onHome={() => { setModal(null); setTab('home') }} onReopen={() => { update({ workoutFinishedAt: undefined }); setModal(null) }} />}
+    {modal === 'workoutDone' && <WorkoutDone data={data} coachNote={coachReply} loading={loading} onClose={() => setModal(null)} onCalendar={() => openCalendar(localDateString())} onHome={() => { setModal(null); setTab('home') }} onReopen={() => { update({ workoutFinishedAt: undefined, workoutEndedAt: undefined, workoutStatus: undefined, ...(data.workoutStartedAt && data.workoutEndedAt ? { workoutStartedAt: data.workoutStartedAt + Date.now() - data.workoutEndedAt } : {}) }); setModal(null) }} />}
   </div>
 }
 
@@ -561,17 +574,6 @@ function PhotoFoodModal({ ai, initialFood, defaultMeal, onSave, onClose }: { ai:
     <label className="flex items-center justify-between rounded-2xl bg-white p-4 text-sm font-medium">{t('外食')}<input type="checkbox" checked={food.ateOut} onChange={e => setFood({ ...food, ateOut: e.target.checked })} /></label>
     <button disabled={!food.name || isBusy} onClick={() => onSave({ id: initialFood?.id || crypto.randomUUID(), loggedDate: initialFood?.loggedDate || localDateString(), name: food.name, meal: food.meal, amount: food.amount, calories: numeric(food.calories), protein: numeric(food.protein), carbs: numeric(food.carbs), fat: numeric(food.fat), ateOut: food.ateOut, estimated: food.estimated, sourceNote: food.sourceNote })} className={`${primaryButton} flex w-full items-center justify-center gap-2`}>{photoFinding && <ImageIcon size={17} />}{t('保存记录')}</button>
   </div></Modal>
-}
-
-function FinishWorkoutModal({ onSave, onClose }: { onSave: (feedback: string) => void; onClose: () => void }) {
-  const [feedback, setFeedback] = useState('')
-  const chips = [t('整体刚好'), t('强度太高'), t('有动作没感觉'), t('下次想加重量')]
-  return <Modal title={t('结束训练')} onClose={onClose}>
-    <p className="text-sm leading-6 text-black/50">{t('训练会立刻保存。可以补一句感受，AI 会据此调整下一次训练（可不填）。')}</p>
-    <div className="mt-4 flex flex-wrap gap-2">{chips.map(text => { const on = feedback.split('；').includes(text); return <button key={text} onClick={() => setFeedback(current => on ? current.split('；').filter(item => item !== text).join('；') : `${current}${current ? '；' : ''}${text}`)} className={`min-h-9 rounded-full px-3.5 text-xs font-medium ${on ? 'bg-ink text-white' : 'bg-white'}`}>{on ? '✓ ' : ''}{text}</button> })}</div>
-    <textarea className={`${fieldClass} mt-3 min-h-24 py-3`} value={feedback} onChange={event => setFeedback(event.target.value)} placeholder={t('哪些动作太重、没感觉或不舒服？整体难度如何？下次是否想加重量？')} />
-    <button onClick={() => onSave(feedback.trim())} className={`${primaryButton} mt-4 w-full`}>{t('保存训练')}</button>
-  </Modal>
 }
 
 function ReportModal({ data, cloudUserId, onClose }: { data: AppData; cloudUserId?: string; onClose: () => void }) {
