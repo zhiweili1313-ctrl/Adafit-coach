@@ -1,6 +1,8 @@
 /** English UI text, keyed by the Chinese source string (see i18n/index.ts). */
 export const en: Record<string, string> = {
   "收起计时，回到计划": "Minimize timer, back to plan",
+  "第 {n} 组": "Set {n}",
+  "取消这组": "Cancel set",
   "继续训练": "Continue workout",
   "查看训练": "View workout",
   "点圆圈结束并给这次训练打分": "Tap the circle to finish and rate this workout",

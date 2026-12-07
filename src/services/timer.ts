@@ -76,14 +76,8 @@ export type SessionAction =
   | { type: 'finishSet' }
   | { type: 'skipRest' }
   | { type: 'focus'; exerciseId: string }
-  | { type: 'restore'; snapshot: SessionSnapshot }
-
-/** The parts of today's data a session tap can change; kept so a tap can be undone. */
-export type SessionSnapshot = Pick<AppData, 'workoutPhase' | 'exerciseLogs' | 'completedExercises' | 'workoutFocus' | 'workoutStartedAt'>
-
-export function sessionSnapshot(data: AppData): SessionSnapshot {
-  return { workoutPhase: data.workoutPhase, exerciseLogs: data.exerciseLogs, completedExercises: data.completedExercises, workoutFocus: data.workoutFocus, workoutStartedAt: data.workoutStartedAt }
-}
+  | { type: 'cancelSet' }
+  | { type: 'undoSet'; exerciseId: string; set: number }
 
 /** Planned reps / weight as plain numbers, used to pre-fill a set the moment it's finished. */
 export function plannedSet(exercise: Exercise, data: AppData) {
@@ -94,7 +88,21 @@ export function plannedSet(exercise: Exercise, data: AppData) {
 
 /** What a session button changes. Pure, so the page and App agree on the flow. */
 export function sessionPatch(data: AppData, action: SessionAction, now = Date.now()): Partial<AppData> {
-  if (action.type === 'restore') return action.snapshot
+  if (action.type === 'cancelSet') return data.workoutPhase?.kind === 'set' ? { workoutPhase: undefined } : {}
+  if (action.type === 'undoSet') {
+    // a set ticked by mistake goes back to not done; its exercise is no longer complete
+    const exercise = data.plan.exercises.find(item => item.id === action.exerciseId)
+    if (!exercise) return {}
+    const log = data.exerciseLogs?.[exercise.id] || { weight: '', reps: '', rpe: '' }
+    const sets = setsOf(exercise, log).map((set, i) => i === action.set ? { ...set, doneAt: undefined, durationMs: undefined } : set)
+    const phase = data.workoutPhase
+    return {
+      exerciseLogs: { ...data.exerciseLogs, [exercise.id]: { ...log, sets } },
+      completedExercises: data.completedExercises.filter(id => id !== exercise.id),
+      workoutFocus: exercise.id,
+      ...(phase?.kind === 'rest' && phase.exerciseId === exercise.id && phase.set === action.set ? { workoutPhase: undefined } : {})
+    }
+  }
   if (action.type === 'start') return { workoutStartedAt: now, workoutEndedAt: undefined, workoutPhase: undefined }
   if (action.type === 'focus') return data.workoutPhase?.kind === 'set' ? {} : { workoutFocus: action.exerciseId }
   if (action.type === 'skipRest') return { workoutPhase: undefined }
