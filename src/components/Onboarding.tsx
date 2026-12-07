@@ -58,7 +58,7 @@ function initialForm(profile: Profile): Profile {
   }
 }
 
-export default function Onboarding({ profile, onComplete, onTargets }: { profile: Profile; onComplete: (profile: Profile) => void; onTargets: (profile: Profile) => Promise<PersonalTargets> }) {
+export default function Onboarding({ profile, onComplete, onTargets }: { profile: Profile; onComplete: (profile: Profile) => Promise<void>; onTargets: (profile: Profile) => Promise<PersonalTargets> }) {
   const [step, setStep] = useState(1)
   const [form, setForm] = useState(() => initialForm(profile))
   const [touched, setTouched] = useState<string[]>([])
@@ -96,9 +96,12 @@ export default function Onboarding({ profile, onComplete, onTargets }: { profile
     return () => { cancelled = true }
   }, [step, answersKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const finish = () => {
-    if (!targets) return
-    onComplete({ ...form, calorieTarget: targets.calories, proteinTarget: targets.protein, carbsTarget: targets.carbs, fatTarget: targets.fat, waterTarget: targets.water, targetNote: targets.note })
+  const [finishing, setFinishing] = useState(false)
+  const finish = async () => {
+    if (!targets || finishing) return
+    setFinishing(true)
+    try { await onComplete({ ...form, calorieTarget: targets.calories, proteinTarget: targets.protein, carbsTarget: targets.carbs, fatTarget: targets.fat, waterTarget: targets.water, targetNote: targets.note }) }
+    finally { setFinishing(false) }
   }
 
   const go = (delta: number) => { setOpen(null); setStep(s => s + delta); window.scrollTo({ top: 0 }) }
@@ -209,7 +212,7 @@ export default function Onboarding({ profile, onComplete, onTargets }: { profile
 
     <div className="mt-8 flex gap-3">
       {step > 1 && <button onClick={() => go(-1)} aria-label={t('上一步')} className="grid h-12 w-12 place-items-center rounded-2xl border border-black/10 bg-white"><ArrowLeft size={20} /></button>}
-      <button onClick={() => step < 5 ? go(1) : finish()} disabled={!form.name.trim() || (step === 2 && !form.desiredResult.trim()) || (step === 3 && !form.trainingLevel) || (step === 4 && !form.dailySteps) || (step === 5 && !targets)} className={`${primaryButton} flex flex-1 items-center justify-center gap-2`}>{step < 5 ? <>{t('继续')} <ArrowRight size={18} /></> : <>{t('进入计划')} <Check size={18} /></>}</button>
+      <button onClick={() => step < 5 ? go(1) : finish()} disabled={!form.name.trim() || (step === 2 && !form.desiredResult.trim()) || (step === 3 && !form.trainingLevel) || (step === 4 && !form.dailySteps) || (step === 5 && (!targets || finishing))} className={`${primaryButton} flex flex-1 items-center justify-center gap-2 disabled:opacity-70`}>{step < 5 ? <>{t('继续')} <ArrowRight size={18} /></> : !targets ? <><RefreshCw size={17} className="animate-spin" />{t('正在计算你的目标…')}</> : finishing ? <><RefreshCw size={17} className="animate-spin" />{t('正在生成你的计划…')}</> : <>{t('进入计划')} <Check size={18} /></>}</button>
     </div>
   </main>
 }

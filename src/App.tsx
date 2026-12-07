@@ -147,6 +147,8 @@ export default function App() {
   const [message, setMessage] = useState('')
   const [coachReply, setCoachReply] = useState('')
   const [loading, setLoading] = useState(false)
+  // the AI plan made right after onboarding arrives in the background; this shows it's on its way
+  const [planBusy, setPlanBusy] = useState(false)
   const [cloudUser, setCloudUser] = useState<{ id: string; email?: string } | null>(null)
   const [authReady, setAuthReady] = useState(!supabaseEnabled)
   const [cloudLoadFailed, setCloudLoadFailed] = useState(false)
@@ -244,11 +246,15 @@ export default function App() {
       saveProfile(cloudUser.id, profile).catch(() => {})
       saveBodyMetricsEntry(cloudUser.id, todayStr, profile.weightKg).catch(() => {})
     }
-    try {
-      const schedule = await generateSevenDaySchedule(profile, checkin, {}, ai)
-      const plan = await generateDailyPlan(profile, {}, checkin, '根据首次问卷生成初始训练、营养和饮水计划，严格使用问卷里的数据', ai, schedule[0]?.trainingType)
-      setData(current => ({ ...current, plan, weeklySchedule: syncTodaySchedule(schedule, plan, todayStr) }))
-    } catch { /* keep the rule-based plan */ }
+    // the AI refinement runs after the app opens; not awaited so "进入计划" never waits on it
+    setPlanBusy(true)
+    ;(async () => {
+      try {
+        const schedule = await generateSevenDaySchedule(profile, checkin, {}, ai)
+        const plan = await generateDailyPlan(profile, {}, checkin, '根据首次问卷生成初始训练、营养和饮水计划，严格使用问卷里的数据', ai, schedule[0]?.trainingType)
+        setData(current => ({ ...current, plan, weeklySchedule: syncTodaySchedule(schedule, plan, todayStr) }))
+      } catch { /* keep the rule-based plan */ } finally { setPlanBusy(false) }
+    })()
   }} />
 
   const saveCheckinAndGenerate = async (checkin: AppData['checkin']) => {
@@ -341,6 +347,7 @@ export default function App() {
 
   return <div className="min-h-dvh overflow-x-hidden bg-[#e4e7ea]">
     <main key={lang} className="mx-auto min-h-dvh w-full max-w-[min(430px,100dvw)] bg-paper px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] shadow-app sm:px-5">{renderPage()}</main>
+    {planBusy && <div className="pointer-events-none fixed inset-x-0 top-[max(.75rem,env(safe-area-inset-top))] z-40 flex justify-center"><span className="flex items-center gap-2 rounded-full bg-ink px-4 py-2 text-xs text-white shadow-soft"><RefreshCw size={13} className="animate-spin" />{t('AI 正在按你的资料生成专属计划…')}</span></div>}
     <BottomNav tab={tab} onChange={setTab} onCoach={() => setModal('coach')} />
 
     {modal === 'checkin' && <CheckinModal data={data} loading={loading} onSave={saveCheckinAndGenerate} onClose={() => setModal(null)} />}

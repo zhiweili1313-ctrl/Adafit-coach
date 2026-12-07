@@ -31,11 +31,20 @@ const systemPrompt = `你是一个谨慎、专业、个性化的 AI 健身教练
 const serverAIEnabled = import.meta.env.VITE_SERVER_AI_ENABLED === 'true'
 const hasAI = (settings?: AISettings) => serverAIEnabled || Boolean(settings?.apiKey && settings.provider !== 'None')
 
-async function callAI(settings: AISettings | undefined, prompt: string, image?: string) {
+/** Fetch that gives up after `ms`, so a slow AI never leaves the app waiting forever. */
+async function fetchWithin(url: string, init: RequestInit, ms: number) {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), ms)
+  try { return await fetch(url, { ...init, signal: controller.signal }) }
+  catch (error) { throw controller.signal.aborted ? new Error(t('AI 响应超时，请稍后再试')) : error }
+  finally { window.clearTimeout(timer) }
+}
+
+async function callAI(settings: AISettings | undefined, prompt: string, image?: string, timeoutMs = 60000) {
   if (!hasAI(settings)) throw new Error(t('AI 未配置'))
   if (serverAIEnabled) {
     const session = supabase ? (await supabase.auth.getSession()).data.session : null
-    const response = await fetch('/api/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ prompt: prompt + languageRule(), image }) })
+    const response = await fetchWithin('/api/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ prompt: prompt + languageRule(), image }) }, timeoutMs)
     if (!response.ok) throw new Error(t('AI 服务请求失败 {s}：{d}', { s: response.status, d: (await response.text()).slice(0, 160) }))
     return response.json()
   }
@@ -48,7 +57,7 @@ async function callAI(settings: AISettings | undefined, prompt: string, image?: 
   const userContent = image
     ? [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: image } }]
     : prompt
-  const response = await fetch(endpoint, {
+  const response = await fetchWithin(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localSettings.apiKey}` },
     body: JSON.stringify({
@@ -58,7 +67,7 @@ async function callAI(settings: AISettings | undefined, prompt: string, image?: 
       temperature: 0.3,
       max_tokens: 900
     })
-  })
+  }, timeoutMs)
   if (!response.ok) {
     const detail = await response.text()
     throw new Error(t('AI 请求失败 {s}：{d}', { s: response.status, d: detail.slice(0, 160) }))
@@ -226,7 +235,7 @@ export async function generatePersonalTargets(profile: Profile, settings?: AISet
   const formulaNote = t('按你的数据计算：基础代谢约 {bmr} kcal，日常消耗约 {m} kcal，目标每周变化 {w}。', { bmr: base.bmr, m: base.maintenance, w: `${base.weeklyChangeKg > 0 ? '+' : base.weeklyChangeKg < 0 ? '−' : ''}${fmtWeight(Math.abs(base.weeklyChangeKg), weightUnitOf(profile))}` })
   if (!hasAI(settings)) return { ...base, note: formulaNote, source: 'formula' }
   try {
-    const result = await callAI(settings, `你是营养教练。严格根据这位用户的问卷数据，为他/她制定每日目标。先用 Mifflin-St Jeor 估算基础代谢，再按每日步数、每周训练天数和时长、工作压力、睡眠估算日常消耗；按目标类型、当前与目标体重之差和目标周期（是否希望快速见效）确定每周体重变化速度，减脂每周不超过体重的 1%，不低于基础代谢；蛋白质按目标和体型给出（体脂高的人按接近健康体重计算）；脂肪不低于总热量 20%；饮水按体重和训练量。参考公式结果（可在 ±15% 内按问卷细节调整，并说明原因）：${JSON.stringify(base)}。输出 {"calories":0,"protein":0,"carbs":0,"fat":0,"water":0,"weeklyChangeKg":0,"note":"2-3 句，用用户自己的数据说明为什么是这些数字"}。问卷：${JSON.stringify(compactProfile(profile))}`)
+    const result = await callAI(settings, `你是营养教练。严格根据这位用户的问卷数据，为他/她制定每日目标。先用 Mifflin-St Jeor 估算基础代谢，再按每日步数、每周训练天数和时长、工作压力、睡眠估算日常消耗；按目标类型、当前与目标体重之差和目标周期（是否希望快速见效）确定每周体重变化速度，减脂每周不超过体重的 1%，不低于基础代谢；蛋白质按目标和体型给出（体脂高的人按接近健康体重计算）；脂肪不低于总热量 20%；饮水按体重和训练量。参考公式结果（可在 ±15% 内按问卷细节调整，并说明原因）：${JSON.stringify(base)}。输出 {"calories":0,"protein":0,"carbs":0,"fat":0,"water":0,"weeklyChangeKg":0,"note":"2-3 句，用用户自己的数据说明为什么是这些数字"}。问卷：${JSON.stringify(compactProfile(profile))}`, undefined, 15000)
     const raw = result && typeof result === 'object' ? result as Record<string, unknown> : {}
     const clamped = clampTargets(raw as Partial<Targets>, base, profile)
     return { ...clamped, note: typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim() : formulaNote, source: 'ai' }
