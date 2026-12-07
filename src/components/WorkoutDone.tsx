@@ -63,7 +63,7 @@ export default function WorkoutDone({ data, coachNote, loading, onClose, onCalen
         {rows.map(row => <div key={row.exercise.id} className="flex items-center gap-3 border-b border-black/[.05] py-2 text-sm last:border-0">
           {row.done ? <Check size={16} className="shrink-0 text-ember" /> : <Circle size={16} className="shrink-0 text-black/20" />}
           <span className={`min-w-0 flex-1 truncate ${row.done ? '' : 'text-black/40'}`}>{tv(row.exercise.name)}</span>
-          <span className="tabular shrink-0 text-xs text-black/45">{row.sets ? t('{n} 组', { n: row.sets }) : t('未记录')}{row.top ? ` · ${row.top} ${unit}` : ''}</span>
+          <span className="tabular shrink-0 text-xs text-black/45">{row.sets ? t('{n} 组', { n: row.sets }) : row.done ? t('已完成') : t('未做')}{row.top ? ` · ${row.top} ${unit}` : ''}</span>
         </div>)}
       </section>}
 

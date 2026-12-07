@@ -252,7 +252,10 @@ export default function App() {
       try {
         const schedule = await generateSevenDaySchedule(profile, checkin, {}, ai)
         const plan = await generateDailyPlan(profile, {}, checkin, '根据首次问卷生成初始训练、营养和饮水计划，严格使用问卷里的数据', ai, schedule[0]?.trainingType)
-        setData(current => ({ ...current, plan, weeklySchedule: syncTodaySchedule(schedule, plan, todayStr) }))
+        // once training has started, swapping today's exercises would orphan the logged sets: keep them
+        setData(current => current.workoutStartedAt || current.completedExercises.length || Object.keys(current.exerciseLogs || {}).length
+          ? { ...current, weeklySchedule: syncTodaySchedule(schedule, current.plan, todayStr) }
+          : { ...current, plan, weeklySchedule: syncTodaySchedule(schedule, plan, todayStr) })
       } catch { /* keep the rule-based plan */ } finally { setPlanBusy(false) }
     })()
   }} />
@@ -425,14 +428,17 @@ export default function App() {
       // save right away; the AI review runs afterwards and only adds a note
       const finishedAt = localDateTimeString()
       const todayStr = localDateString()
-      const learned = progressFromToday(data, weightUnitOf(data.profile), todayStr)
       const endedAt = data.workoutStartedAt ? data.workoutStartedAt + (status.durationMs || 0) : undefined
-      update({ workoutFinishedAt: finishedAt, workoutFeedback: feedback, workoutStatus: status, workoutEndedAt: endedAt, workoutPhase: undefined, loadMemory: { ...(data.loadMemory || {}), ...learned }, weeklySchedule: data.weeklySchedule.map(day => day.date === todayStr ? { ...day, status: 'completed' as const } : day) })
-      if (cloudUser) saveWorkoutSession(cloudUser.id, { sessionDate: todayStr, status: 'completed', plan: data.plan, completedExercises: data.completedExercises, completedCardio: data.completedCardio, feedback }).catch(() => {})
+      // ending mid-set counts that set as done, so it isn't lost from the log
+      const closed = data.workoutPhase?.kind === 'set' ? sessionPatch(data, { type: 'finishSet' }, endedAt) : {}
+      const done = { ...data, ...closed }
+      const learned = progressFromToday(done, weightUnitOf(data.profile), todayStr)
+      update({ exerciseLogs: done.exerciseLogs, completedExercises: done.completedExercises, workoutFinishedAt: finishedAt, workoutFeedback: feedback, workoutStatus: status, workoutEndedAt: endedAt, workoutPhase: undefined, loadMemory: { ...(data.loadMemory || {}), ...learned }, weeklySchedule: data.weeklySchedule.map(day => day.date === todayStr ? { ...day, status: 'completed' as const } : day) })
+      if (cloudUser) saveWorkoutSession(cloudUser.id, { sessionDate: todayStr, status: 'completed', plan: data.plan, completedExercises: done.completedExercises, completedCardio: data.completedCardio, feedback }).catch(() => {})
       setCoachReply('')
       setModal('workoutDone')
       setLoading(true)
-      generateWorkoutAdjustment(data.profile, { plan: data.plan, completedExercises: data.completedExercises, loggedSets: data.exerciseLogs || {} }, feedback || t('没有填写感受'), ai)
+      generateWorkoutAdjustment(data.profile, { plan: data.plan, completedExercises: done.completedExercises, loggedSets: done.exerciseLogs || {} }, feedback || t('没有填写感受'), ai)
         .then(raw => {
           const result = raw as { reply?: string; volumeChangePercent?: number; reason?: string }
           const volumeChange = Number(result.volumeChangePercent) || 0
