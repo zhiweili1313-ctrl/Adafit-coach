@@ -1,13 +1,14 @@
 import { t, tv } from '../i18n'
-import { Activity, ArrowUp, Bot, Check, ChevronDown, Dumbbell, Info, Lightbulb, Play, Plus, RefreshCw, Repeat2, Square, TrendingDown, X } from 'lucide-react'
+import { Activity, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Dumbbell, Info, Lightbulb, Play, Plus, RefreshCw, Repeat2, TrendingDown, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { AppData, Exercise, ExerciseLog, SetLog } from '../types'
 import { Modal, primaryButton } from '../components/ui'
 import ExerciseThumb from '../components/ExerciseThumb'
 import { loadExerciseDb, mediaFor } from '../data/exerciseDb'
-import { convertLoad, weightUnitOf, type WeightUnit } from '../services/units'
-import { fmtClock, nextSetIndex, restTargetMs, setsOf, targetExercise, useNow, workoutMs, type SessionAction } from '../services/timer'
+import { convertLoad, weightUnitOf } from '../services/units'
+import { fmtClock, setsOf, targetExercise, useNow, workoutMs, type SessionAction } from '../services/timer'
+import WorkoutSession from '../components/WorkoutSession'
 
 const emptyLog: ExerciseLog = { weight: '', reps: '', rpe: '' }
 
@@ -43,8 +44,10 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
   const phase = data.workoutPhase
   const target = targetExercise(data)
   const now = useNow(started)
-  // keep the exercise the session is on opened, so its sets are in view
-  useEffect(() => { if (started && target) setOpenId(target.id) }, [started, target?.id])
+  // the timer screen opens on Start and again on return to a workout that is still running
+  const [sessionOpen, setSessionOpen] = useState(started)
+  const startWorkout = () => { onSession({ type: 'start' }); setSessionOpen(true) }
+  const finishWorkout = () => { setSessionOpen(false); onFinish() }
 
   const sendFeedback = async () => {
     const text = chatInput.trim()
@@ -76,14 +79,19 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
       <button onClick={() => setCoachOpen(true)} className="flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-ink px-4 text-sm text-white active:scale-95"><Bot size={16} />{t('问教练')}</button>
     </header>
 
-    {started && total > 0 && <SessionCard data={data} target={target} now={now} unit={unit} onSession={onSession} onFinish={onFinish} onLogChange={onLogChange} />}
+    {started && total > 0 && <button onClick={() => setSessionOpen(true)} className="mb-3 flex w-full items-center gap-3 rounded-[20px] bg-ink px-4 py-3 text-left text-white shadow-soft active:scale-[.99]">
+      <i className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-ember" />
+      <span className="min-w-0 flex-1"><strong className="block font-medium">{t('训练进行中')} · <span className="tabular font-normal">{fmtClock(workoutMs(data, now))}</span></strong><small className="block truncate text-white/55">{phase?.kind === 'set' ? t('第 {n} 组进行中', { n: phase.set + 1 }) : phase?.kind === 'rest' ? `${t('组间歇')} ${fmtClock(now - phase.since)}` : target ? tv(target.name) : t('所有动作都完成了')}</small></span>
+      <span className="flex shrink-0 items-center gap-0.5 text-sm text-white/80">{t('回到计时')}<ChevronRight size={16} /></span>
+    </button>}
+    {sessionOpen && started && total > 0 && <WorkoutSession data={data} onSession={onSession} onLogChange={onLogChange} onMinimize={() => setSessionOpen(false)} onFinish={finishWorkout} />}
     {!started && !finished && total > 0 && <div className="mb-3">
-      <button onClick={() => onSession({ type: 'start' })} className={`${primaryButton} flex w-full items-center justify-center gap-2`}><Play size={16} fill="currentColor" />{t('开始训练')}</button>
+      <button onClick={startWorkout} className={`${primaryButton} flex w-full items-center justify-center gap-2`}><Play size={16} fill="currentColor" />{t('开始训练')}</button>
       <button onClick={onFinish} className="mx-auto mt-2 block text-xs text-black/40">{t('已经练完了？不计时直接保存')}</button>
     </div>}
     {finished && <button onClick={onFinish} className="mb-3 flex w-full items-center gap-3 rounded-[20px] bg-ember px-4 py-3 text-left text-white shadow-soft active:scale-[.99]"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/20"><Check size={18} strokeWidth={2.6} /></span><span className="min-w-0 flex-1"><strong className="block font-medium">{t('今日训练已完成并保存')}</strong><small className="text-white/75">{workoutMs(data) ? `${t('用时')} ${fmtClock(workoutMs(data))} · ` : ''}{t('点这里查看今日总结')}</small></span></button>}
 
-    {!started && <section className="mb-3 rounded-[20px] bg-white px-4 py-3 shadow-soft">
+    <section className="mb-3 rounded-[20px] bg-white px-4 py-3 shadow-soft">
       {total > 0 && <div className="flex items-center gap-3">
         <span className="tabular shrink-0 text-lg">{done}<span className="text-sm text-black/35">/{total}</span></span>
         <div className="flex flex-1 gap-1">{exercises.map(exercise => <i key={exercise.id} className={`h-1.5 flex-1 rounded-full ${data.completedExercises.includes(exercise.id) ? 'bg-ember' : 'bg-black/[.08]'}`} />)}{cardio.enabled && <i className={`h-1.5 w-5 rounded-full ${data.completedCardio ? 'bg-ember' : 'bg-black/[.08]'}`} />}</div>
@@ -94,7 +102,7 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
         <span className="min-w-0 flex-1 text-xs leading-5 text-black/60"><span className={showNote ? '' : 'line-clamp-1'}>{tv(data.plan.coachMessage)}</span>{showNote && <span className="mt-1 block text-black/40">{t('调整依据：')}{tv(data.plan.reason)}</span>}{showNote && data.plan.warnings.map(w => <span key={w} className="mt-1 block text-black/40">{tv(w)}</span>)}</span>
         <ChevronDown size={14} className={`mt-0.5 shrink-0 text-black/30 transition ${showNote ? 'rotate-180' : ''}`} />
       </button>
-    </section>}
+    </section>
 
     {total === 0 ? <div className="rounded-[22px] bg-white px-5 py-8 text-center shadow-soft"><div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-paper"><Dumbbell size={20} /></div><h2 className="mt-3 font-medium">{t('今天安排恢复')}</h2><p className="mt-1 text-sm text-black/50">{t('散步 20 分钟，完成拉伸并保持蛋白质摄入。')}</p></div> : <>
     <div className="space-y-2">{exercises.map((exercise, index) => {
@@ -161,65 +169,6 @@ export default function Workout({ data, onComplete, onCompleteCardio, onLowerWei
       <div className="mt-3 flex items-center gap-2 rounded-full bg-white p-1 pl-4 shadow-soft"><input autoFocus value={chatInput} onChange={event => setChatInput(event.target.value)} onKeyDown={event => event.key === 'Enter' && sendFeedback()} className="min-h-10 min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={t('例如：高位下拉55kg只能做3次')} /><button disabled={!chatInput.trim() || chatLoading} onClick={sendFeedback} aria-label={t('发送')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ink text-white disabled:opacity-30"><ArrowUp size={17} /></button></div>
     </Modal>}
   </div>
-}
-
-/**
- * The one control panel while training, pinned to the top: total time and End, then the step
- * you're on: start the next set, a running set to finish, or the rest between sets (with a
- * place to jot down the reps just done).
- */
-function SessionCard({ data, target, now, unit, onSession, onFinish, onLogChange }: { data: AppData; target?: Exercise; now: number; unit: WeightUnit; onSession: (action: SessionAction) => void; onFinish: () => void; onLogChange: (id: string, log: ExerciseLog) => void }) {
-  const phase = data.workoutPhase
-  const elapsed = workoutMs(data, now)
-  const since = phase ? now - phase.since : 0
-  const nextSet = target ? nextSetIndex(target, data.exerciseLogs?.[target.id]) : -1
-  const setCount = target ? setsOf(target, data.exerciseLogs?.[target.id]).length : 0
-  const rested = phase?.kind === 'rest' ? data.plan.exercises.find(exercise => exercise.id === phase.exerciseId) : undefined
-  const restTarget = rested ? restTargetMs(rested) : 0
-  const restLog = rested ? data.exerciseLogs?.[rested.id] || emptyLog : emptyLog
-  const restSets = rested ? setsOf(rested, restLog) : []
-  const justDone = phase?.kind === 'rest' ? restSets[phase.set] : undefined
-  const editJustDone = (patch: Partial<SetLog>) => rested && phase && onLogChange(rested.id, withSets(restLog, restSets.map((set, i) => i === phase.set ? { ...set, ...patch } : set)))
-  const big = 'flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium active:scale-95'
-
-  return <section className="sticky top-2 z-20 mb-3 rounded-[22px] bg-ink p-4 text-white shadow-soft">
-    <div className="flex items-center gap-2 text-xs text-white/55">
-      <i className="h-2 w-2 animate-pulse rounded-full bg-ember" />
-      <span>{t('总时长')}</span><span className="tabular text-sm text-white">{fmtClock(elapsed)}</span>
-      {target && <button onClick={onFinish} className="ml-auto rounded-full bg-white/10 px-3 py-1.5 text-white/80">{t('结束训练')}</button>}
-    </div>
-
-    {!target ? <div className="mt-3 flex items-center gap-3">
-      <p className="min-w-0 flex-1 text-sm">{t('所有动作都完成了')}</p>
-      <button onClick={onFinish} className={`${big} bg-ember text-white`}><Square size={13} fill="currentColor" />{t('结束训练')}</button>
-    </div> : phase?.kind === 'set' ? <div className="mt-2">
-      <p className="truncate text-sm text-white/70">{tv(target.name)} · {t('第 {a}/{b} 组', { a: phase.set + 1, b: setCount })}</p>
-      <div className="mt-1 flex items-center gap-3">
-        <strong className="tabular min-w-0 flex-1 text-[34px] font-normal leading-none">{fmtClock(since)}</strong>
-        <button onClick={() => onSession({ type: 'finishSet' })} className={`${big} bg-white text-ink`}><Square size={13} fill="currentColor" />{t('完成这组')}</button>
-      </div>
-    </div> : <div className="mt-2">
-      {phase?.kind === 'rest' && <>
-        <div className="flex items-baseline gap-2">
-          <span className="text-sm text-white/70">{t('组间歇')}</span>
-          <strong className={`tabular text-[34px] font-normal leading-none ${since > restTarget ? 'text-ember' : ''}`}>{fmtClock(since)}</strong>
-          <span className="tabular text-xs text-white/45">/ {fmtClock(restTarget)}</span>
-        </div>
-        <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-ember transition-[width] duration-1000 ease-linear" style={{ width: `${Math.min(100, since / Math.max(1, restTarget) * 100)}%` }} /></div>
-        {justDone && <div className="mt-3 flex items-center gap-2 text-xs text-white/55">
-          <span className="shrink-0">{t('刚才第 {n} 组', { n: phase.set + 1 })}</span>
-          <input inputMode="numeric" aria-label={t('次数')} value={justDone.reps} onChange={event => editJustDone({ reps: event.target.value.replace(/[^0-9]/g, '').slice(0, 3) })} placeholder={rested?.reps} className="tabular h-9 w-16 min-w-0 rounded-xl bg-white/10 text-center text-sm text-white outline-none placeholder:text-white/30" />
-          <span>{t('次')}</span>
-          <input inputMode="decimal" aria-label={t('重量')} value={justDone.weight} onChange={event => editJustDone({ weight: event.target.value.replace(/[^0-9.]/g, '').slice(0, 6) })} placeholder={rested ? convertLoad(rested.weight, unit).replace(/\s*(kg|lb)s?$/i, '') : ''} className="tabular h-9 w-16 min-w-0 rounded-xl bg-white/10 text-center text-sm text-white outline-none placeholder:text-white/30" />
-          <span>{unit}</span>
-        </div>}
-      </>}
-      <div className="mt-3 flex items-center gap-3">
-        <p className="min-w-0 flex-1 text-sm leading-5"><span className="block truncate">{tv(target.name)}</span><small className="text-white/55">{phase?.kind === 'rest' && rested?.id !== target.id ? t('下一个动作') : t('第 {a}/{b} 组', { a: nextSet + 1, b: setCount })}</small></p>
-        <button onClick={() => onSession({ type: 'startSet', exerciseId: target.id })} className={`${big} bg-ember text-white`}><Play size={14} fill="currentColor" />{t('开始第 {n} 组', { n: nextSet + 1 })}</button>
-      </div>
-    </div>}
-  </section>
 }
 
 function SetRow({ index, set, active, repsHint, weightHint, onChange, onRemove }: { index: number; set: SetLog; active: boolean; repsHint: string; weightHint: string; onChange: (patch: Partial<SetLog>) => void; onRemove?: () => void }) {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AppData, Exercise, ExerciseLog, SetLog } from '../types'
+import { convertLoad, weightUnitOf } from './units'
 
 /** Current time, ticking every second while `active` (timers are stored as timestamps, so they survive reloads). */
 export function useNow(active: boolean) {
@@ -75,9 +76,25 @@ export type SessionAction =
   | { type: 'finishSet' }
   | { type: 'skipRest' }
   | { type: 'focus'; exerciseId: string }
+  | { type: 'restore'; snapshot: SessionSnapshot }
+
+/** The parts of today's data a session tap can change; kept so a tap can be undone. */
+export type SessionSnapshot = Pick<AppData, 'workoutPhase' | 'exerciseLogs' | 'completedExercises' | 'workoutFocus' | 'workoutStartedAt'>
+
+export function sessionSnapshot(data: AppData): SessionSnapshot {
+  return { workoutPhase: data.workoutPhase, exerciseLogs: data.exerciseLogs, completedExercises: data.completedExercises, workoutFocus: data.workoutFocus, workoutStartedAt: data.workoutStartedAt }
+}
+
+/** Planned reps / weight as plain numbers, used to pre-fill a set the moment it's finished. */
+export function plannedSet(exercise: Exercise, data: AppData) {
+  const low = (exercise.reps.match(/\d+/) || [''])[0]
+  const weight = convertLoad(exercise.weight, weightUnitOf(data.profile)).match(/[\d.]+/)?.[0] || ''
+  return { reps: low, weight }
+}
 
 /** What a session button changes. Pure, so the page and App agree on the flow. */
 export function sessionPatch(data: AppData, action: SessionAction, now = Date.now()): Partial<AppData> {
+  if (action.type === 'restore') return action.snapshot
   if (action.type === 'start') return { workoutStartedAt: now, workoutEndedAt: undefined, workoutPhase: undefined }
   if (action.type === 'focus') return data.workoutPhase?.kind === 'set' ? {} : { workoutFocus: action.exerciseId }
   if (action.type === 'skipRest') return { workoutPhase: undefined }
@@ -94,7 +111,9 @@ export function sessionPatch(data: AppData, action: SessionAction, now = Date.no
   const exercise = data.plan.exercises.find(item => item.id === phase.exerciseId)
   if (!exercise) return { workoutPhase: undefined }
   const log = data.exerciseLogs?.[exercise.id] || { weight: '', reps: '', rpe: '' }
-  const sets = setsOf(exercise, log).map((set, i) => i === phase.set ? { ...set, doneAt: now, durationMs: now - phase.since } : set)
+  // an untouched set is logged as planned (the low end of the range, so it never triggers a load increase by itself)
+  const planned = plannedSet(exercise, data)
+  const sets = setsOf(exercise, log).map((set, i) => i === phase.set ? { ...set, reps: set.reps || planned.reps, weight: set.weight || planned.weight, doneAt: now, durationMs: now - phase.since } : set)
   const allDone = sets.every(set => set.doneAt)
   return {
     exerciseLogs: { ...data.exerciseLogs, [exercise.id]: { ...log, sets } },

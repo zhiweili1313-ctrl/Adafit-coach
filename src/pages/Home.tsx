@@ -79,7 +79,7 @@ export default function Home({ data, onTab, onCheckin, onSettings, onCalendar }:
         </div>
         <button onClick={() => setShowReason(value => !value)} className="mt-3 block w-full text-left"><p className={`text-sm leading-6 text-black/65 ${showReason ? '' : 'line-clamp-2'}`}>{tv(data.plan.coachMessage)}</p>{showReason ? <p className="mt-1.5 text-xs leading-5 text-black/40">{t('调整依据：')}{tv(data.plan.reason)}</p> : <span className="text-xs text-black/35">{t('展开调整依据')}</span>}</button>
         <div className="mt-4 flex gap-2">
-          <button onClick={() => onTab('workout')} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-ink font-medium text-white active:scale-[.98]">{t('开始训练')} <ArrowRight size={17} /></button>
+          <button onClick={() => onTab('workout')} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-ink font-medium text-white active:scale-[.98]">{data.workoutFinishedAt ? t('查看训练') : data.workoutStartedAt ? t('继续训练') : t('开始训练')} <ArrowRight size={17} /></button>
           <button onClick={onCheckin} className="flex min-h-12 items-center gap-1.5 rounded-full bg-white px-4 text-sm shadow-soft active:scale-[.98]"><Moon size={15} /> {checkedIn ? t('状态') : t('自评')}</button>
         </div>
       </div>
